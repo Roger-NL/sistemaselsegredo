@@ -551,6 +551,9 @@ it.each([false, true])("builds and keeps the Portuguese translation of the Engli
   act(() => root.render(createElement(FirstDay)));
   expect(container.querySelector(".fd1-language-preview")).toBeNull();
   expect(container.querySelector(".fd1-guidance")?.textContent).toBe("Arraste a peça destacada ou toque nela e depois no balão.");
+  const forward = container.querySelector<HTMLButtonElement>(".fd1-nav > [data-lesson-button]")!;
+  expect(forward.disabled).toBe(true);
+  expect(forward.querySelector("#fd1-challenge-next-hint")?.textContent).toBe("Complete o balão");
 
   const expected = ["Oi!", "Oi!", "Oi! Posso…", "Oi! Posso sentar…", "Oi! Posso sentar aqui?"];
   for (const [index, translation] of expected.entries()) {
@@ -559,6 +562,7 @@ it.each([false, true])("builds and keeps the Portuguese translation of the Engli
     act(() => word.click());
     act(() => balloon.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
     expect(container.querySelector(".fd1-balloon .fd1-translation[lang='pt-BR']")?.textContent).toBe(translation);
+    expect(forward.disabled).toBe(index < expected.length - 1);
   }
   expect(container.querySelector(".fd1-spoken-line[lang='en']")?.textContent).toBe("Hi, can I sit here?");
   if (sound) expect(playScene).toHaveBeenCalledWith(["learner-seat"], true, true, false);

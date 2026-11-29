@@ -61,7 +61,7 @@ export type FirstDayVoiceClip = NarrationClip | DialogueClip | WordClip
   | "tutorial-door-en" | "tutorial-yes" | "tutorial-there" | `dub-${string}`;
 
 export function firstDayVoiceRate(clip: FirstDayVoiceClip) {
-  return clip.startsWith("word-") ? 0.85 : 1;
+  return clip.startsWith("word-") ? 0.85 : FIRST_DAY_AUDIO_RATE;
 }
 
 export function firstDayVoiceUrl(clip: FirstDayVoiceClip) {

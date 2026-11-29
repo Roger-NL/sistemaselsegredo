@@ -35,6 +35,7 @@ afterEach(() => {
 it("queues the answer after the narration, waits 1.2 seconds between clips and unlocks after the final speech", () => {
   act(() => narration.playScene(["rafael-sits-pt"], true));
   expect(narration.gate).toBe("playing");
+  expect(player.playbackRate).toBe(1.3);
   player.currentTime = 1;
   expect(narration.readProgress()).toBeGreaterThan(0);
   act(() => narration.playScene(["rafael-intro"], true, true));
@@ -44,6 +45,7 @@ it("queues the answer after the narration, waits 1.2 seconds between clips and u
   expect(narration.gate).toBe("playing");
   act(() => vi.advanceTimersByTime(1));
   expect(narration.playing).toBe("rafael-intro");
+  expect(player.playbackRate).toBe(1.3);
   expect(narration.gate).toBe("playing");
   act(() => player.dispatchEvent(new Event("ended")));
   expect(narration.gate).toBeNull();

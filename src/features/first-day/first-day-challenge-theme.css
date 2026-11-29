@@ -70,6 +70,7 @@
 }
 
 html body .lo-app.fd[data-fd-challenge-theme] .fd1-nav > .fd1-challenge-next > .br-button-face { position: relative; }
+.fd .fd1-nav > [aria-describedby="fd1-challenge-next-hint"] > .br-button-face { position: relative; }
 html body .lo-app.fd[data-fd-challenge-theme] .fd1-nav > .fd1-challenge-next:disabled > .br-button-face {
   border-color: #a5a699;
   background: var(--fd1-gold);

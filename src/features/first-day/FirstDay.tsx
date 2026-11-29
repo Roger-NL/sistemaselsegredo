@@ -529,9 +529,9 @@ export function FirstDay() {
     ? [readingPage.lead, readingPage.detail] : caption.split("\n", 2);
   const readingTrack = readingPage?.narration;
   const chair = page?.part === 1 && page.kind === "Ação" ? page.detail : undefined;
-  const forwardLocked = sequel ? Boolean(visibleSequelExercise)
+  const forwardLocked = page?.kind === "Ação" ? (counts[page.id] ?? 0) < page.words.length
+    : sequel ? Boolean(visibleSequelExercise)
     : page?.part === 1 && page.kind === "Desafio" ? attempts[page.id]?.result !== "correct"
-    : comic?.kind === "Ação" ? (counts[comic.id] ?? 0) < comic.words.length
     : comic?.kind === "Desafio" && !comicSolved;
   const finalChallenge = sequel?.kind === "Desafio" && position === pages.length && !hasNextFrame;
   const nextPart = pages[position]?.part !== page?.part ? pages[position]?.part : undefined;
@@ -1038,20 +1038,22 @@ export function FirstDay() {
       <nav className={edition ? "fd1-nav" : "fd-nav"} aria-label="Navegação da página">
         <button type="button" className="lo-secondary" onClick={turnBack}><ArrowLeft size={19} aria-hidden="true" /> Anterior</button>
         <FirstDayForwardButton speech={speechNavigation} disabled={forwardLocked} className={activeChallenge ? "fd1-challenge-next" : undefined}
-          aria-label={activeChallenge ? forwardLabel : undefined}
-          aria-describedby={activeChallenge && forwardLocked ? "fd1-challenge-next-hint" : undefined}
+          aria-label={forwardLabel}
+          aria-describedby={forwardLocked ? "fd1-challenge-next-hint" : undefined}
           onClick={() => hasNextFrame ? turnSequelFrame(sequelFrame + 1)
           : finalChallenge ? go(position, undefined, true) : turnTo(position < pages.length ? position + 1 : 0)}>
           {activeChallenge ? <span className="fd1-challenge-next-copy">{forwardLabel}</span> : forwardLabel}
           <ArrowRight size={19} aria-hidden="true" />
-          {activeChallenge && !speechNavigation.gate && (forwardLocked || unlockingChallenge) &&
+          {!speechNavigation.gate && (forwardLocked || activeChallenge && unlockingChallenge) &&
             <span className="fd1-challenge-next-film" data-fd-unlocking={!forwardLocked || undefined}
               onAnimationEnd={event => {
                 if (event.target === event.currentTarget) setUnlockingChallenge(false);
               }}>
               {forwardLocked ? <Lock strokeWidth={2.8} aria-hidden="true" />
                 : <LockOpen className="fd1-challenge-next-unlock" strokeWidth={2.8} aria-hidden="true" />}
-              <small id="fd1-challenge-next-hint" aria-hidden={!forwardLocked}>Acerte o desafio</small>
+              <small id="fd1-challenge-next-hint" aria-hidden={!forwardLocked}>
+                {activeChallenge ? "Acerte o desafio" : "Complete o balão"}
+              </small>
             </span>
           }
         </FirstDayForwardButton>
