@@ -59,38 +59,12 @@ const dialogue: readonly (readonly Segment[])[] = [
       "…|você…|você emprestaria…|você me emprestaria…|você me emprestaria esse…",
       "would you…|would you…|would you lend me…"),
   ],
-  [
-    line("Wow, really?", "Uau, é sério?", "Uau,", "Wow,|Wow, really…"),
-    line("Can we meet at lunch, then?", "Pode ser na hora do almoço, então?",
-      "Pode…|Pode…|Pode ser…|Pode ser na…|Pode ser na hora do almoço…",
-      "Can…|Can we meet…|Can we meet at…|Can we meet at…|Can we meet at…|Can we meet at lunch,"),
-  ],
-  [
-    line("Yeah!", "Sim!"),
-    line("Tomorrow at lunch,", "Amanhã, na hora do almoço,", "Amanhã…|Amanhã, na hora de…",
-      "Tomorrow…|Tomorrow at…|Tomorrow at…|Tomorrow at…"),
-    line("right here.", "aqui mesmo.", "bem…", "here…"),
-  ],
-  [
-    line("Thanks, man!", "Cara, valeu!", "Valeu…", "Man…"),
-    line("You’re awesome.", "Você é incrível.", "Você é…", "You…|You’re…"),
-  ],
-  [
-    line("Tomorrow at lunch", "Amanhã, na hora do almoço", "Amanhã…|Amanhã, na hora de…",
-      "Tomorrow…|Tomorrow at…|Tomorrow at…|Tomorrow at…"),
-  ],
-  [line("Right here", "Aqui mesmo", "Bem…", "Here…")],
-  [
-    line("Thanks, everyone!", "Valeu, pessoal!", "Valeu,", "Thanks,"),
-    line("I have to go.", "Tenho que ir.", "Eu…|Tenho…|Tenho que…",
-      "I have…|I have to…"),
-    line("See you tomorrow, okay?", "Mas até amanhã, hein?", "Até…|Até…|Até amanhã,",
-      "But…|See you…|See you tomorrow,"),
-  ],
-  [
-    line("Bye!", "Tchau!"),
-    line("See you tomorrow!", "Até amanhã!", "Até…|Até…", "See you…"),
-  ],
+  [line("Tomorrow at lunch?", "Amanhã, no almoço?", "Amanhã…|Amanhã, no…", "Tomorrow…|Tomorrow at…")],
+  [line("Right here.", "Aqui mesmo.", "Bem…", "Here…")],
+  [line("Thanks, man!", "Valeu, cara!", "Valeu,", "Thanks,")],
+  [line("I’m in!", "Tô dentro!", "Tô…", "I’m…")],
+  [line("I need to leave now.", "Preciso ir embora agora.", "Eu…|Preciso…|Preciso…|Preciso ir embora…",
+    "I need to…|I need to go…|I need to leave…")],
 ];
 
 const translations = { en: new Map<string, string[]>(), pt: new Map<string, string[]>() };

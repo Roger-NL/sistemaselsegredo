@@ -1,6 +1,4 @@
 @media (min-width: 760px) {
-  html:has(.fd) { overflow: clip; }
-
   .lo-app.fd[data-lesson-theme="comic"] {
     --fd-gutter: clamp(18px, 2.5vw, 32px);
     --fd-page-gutter: clamp(16px, 2vw, 28px);

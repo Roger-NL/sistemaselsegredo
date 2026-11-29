@@ -5,7 +5,7 @@ import { Fragment, useContext, useState, type ReactNode } from "react";
 import { DragSource, DropTarget, LessonDragProvider, useLessonDrag } from "../first-encounters/LessonDrag";
 import type { LessonSoundCue } from "../first-encounters/lesson-sounds";
 import type { ChallengeAttempt } from "./first-day-progress";
-import type { Bilingual, PartTwoPage, PartTwoArt } from "./part-two-content";
+import type { Bilingual, PartTwoPage, PartTwoArt, RulePiece } from "./part-two-content";
 import { partOnePortraitMedia, tallComicStripMedia } from "./content";
 import { EnglishWords, MeaningContext } from "./WordMeaning";
 import { StoryPanel, type BalloonPrint } from "./StoryPanel";
@@ -52,6 +52,16 @@ export function StudyArt({ image, portraitImage, strip = false }: PartTwoArt & {
   </picture>;
 }
 
+export function StudyWords({ text, focus }: { text: string; focus?: string }) {
+  const start = focus ? text.indexOf(focus) : -1;
+  if (!focus || start < 0) return <EnglishWords text={text}/>;
+  return <>
+    <EnglishWords text={text.slice(0, start)}/>
+    <mark className="fd1-study-focus"><EnglishWords text={focus}/></mark>
+    <EnglishWords text={text.slice(start + focus.length)}/>
+  </>;
+}
+
 function WordTray({ words, order, placed, next, reusable = false }: {
   words: readonly string[]; order: readonly number[]; placed: readonly number[]; next?: number; reusable?: boolean;
 }) {
@@ -89,31 +99,23 @@ function StudyCaption({ children, translation }: { children: ReactNode; translat
   </div>;
 }
 
-type Language = "en" | "pt-BR";
-
-function ReadingText({ text, language }: { text: Bilingual; language: Language }) {
-  return language === "en" ? <span lang="en"><EnglishWords text={text.en}/></span> : <span lang="pt-BR">{text.pt}</span>;
-}
-
-function SpokenLine({ line, language }: { line: Bilingual; language: Language }) {
-  const other = language === "en" ? "pt-BR" : "en";
+function SpokenLine({ line }: { line: Bilingual }) {
   return <>
-    <b className="fd1-spoken-line"><ReadingText text={line} language={language}/></b>
-    <span className="fd1-translation"><ReadingText text={line} language={other}/></span>
+    <b className="fd1-spoken-line" lang="en"><EnglishWords text={line.en}/></b>
+    <span className="fd1-translation" lang="pt-BR">{line.pt}</span>
   </>;
 }
 
-function CompletedLine({ line, language, speaker = "Rafael" }: { line: Bilingual; language: Language; speaker?: string }) {
+function CompletedLine({ line, speaker = "Rafael" }: { line: Bilingual; speaker?: string }) {
   return <div className="fd2-completed-line">
     <strong>{speaker}</strong>
-    <SpokenLine line={line} language={language}/>
+    <SpokenLine line={line}/>
   </div>;
 }
 
 type Props = {
   page: PartTwoPage;
   portrait: boolean;
-  readingLanguage: Language;
   count: number;
   onPlace: (count: number) => void;
   attempt: ChallengeAttempt;
@@ -121,7 +123,7 @@ type Props = {
   cue: (sound: LessonSoundCue) => void;
 };
 
-function ComicActionMoment({ page, count, onPlace, cue, portrait, readingLanguage }: Omit<Props, "page" | "attempt" | "onAttempt"> & {
+function ComicActionMoment({ page, count, onPlace, cue, portrait }: Omit<Props, "page" | "attempt" | "onAttempt"> & {
   page: Extract<PartTwoPage, { kind: "Ação" }>;
 }) {
   const [mistake, setMistake] = useState(false);
@@ -155,13 +157,13 @@ function ComicActionMoment({ page, count, onPlace, cue, portrait, readingLanguag
       <StoryPanel page={{ id: page.id, ...art }} portrait={portrait} placement={placement} expanded={count > 0}
         variant={done ? "dialogue" : "exercise"}>
         {done ? <div className="fd1-bubble-body fd2-reply-balloon" role="status" aria-label={`Resposta de ${speaker}`}>
-          <small>{speaker}</small><SpokenLine line={page.reply} language={readingLanguage}/>
+          <small>{speaker}</small><SpokenLine line={page.reply}/>
         </div> : <Assembly words={page.words} placed={placed} slots={page.words.length} prefix={page.prefix?.en} translation={page.translations[count]}/>}
       </StoryPanel>
-      {done ? <div className="fd1-story-strip fd2-reply"><CompletedLine line={fullLine} language={readingLanguage}/></div>
+      {done ? <div className="fd1-story-strip fd2-reply"><CompletedLine line={fullLine}/></div>
         : <div className="fd1-story-strip fd1-guided-controls">
           {page.aside ? <div className="fd2-guided-context">
-            <div><strong>{page.aside.speaker}</strong>{" "}<ReadingText text={page.aside} language={readingLanguage}/></div>
+            <CompletedLine line={page.aside} speaker={page.aside.speaker}/>
             {guidance}
           </div> : guidance}
           <WordTray words={page.words} order={page.order} placed={placed} next={count}/>
@@ -171,12 +173,12 @@ function ComicActionMoment({ page, count, onPlace, cue, portrait, readingLanguag
 }
 
 export function ComicStrip({ page }: { page: Pick<Extract<PartTwoPage, { kind: "Tirinha" }>, "title" | "panels"> }) {
-  return <section className="fd-examples fd1-strip fd2-study" aria-label={page.title}>
+  return <section className="fd-examples fd1-strip" aria-label={page.title}>
     {page.panels.map(panel => <figure key={panel.line.en} className="fd1-study-panel">
       <StudyArt {...panel.art} strip/>
       <figcaption>
-        <span className="fd1-study-label" lang="pt-BR">{panel.context}</span>
-        <StudyCaption translation={panel.line.pt}><EnglishWords text={panel.line.en}/></StudyCaption>
+        {panel.context && <span className="fd1-study-label" lang="pt-BR">{panel.context}</span>}
+        <StudyCaption translation={panel.line.pt}><StudyWords text={panel.line.en} focus={panel.focus}/></StudyCaption>
       </figcaption>
     </figure>)}
   </section>;
@@ -184,18 +186,23 @@ export function ComicStrip({ page }: { page: Pick<Extract<PartTwoPage, { kind: "
 
 const ruleTones = ["can", "person", "verb", "context"] as const;
 
+export function RuleFormula({ pieces, vocabularyLabel }: { pieces: readonly RulePiece[]; vocabularyLabel?: string }) {
+  return <ul className="fd1-rule-formula" data-vocabulary={vocabularyLabel ? true : undefined}
+    aria-label={vocabularyLabel ?? "Partes da frase"}>
+    {pieces.map((piece, index) => <Fragment key={piece.token}>
+      {!vocabularyLabel && index > 0 && <li className="fd1-rule-plus" aria-hidden="true">+</li>}
+      <li className="fd1-rule-piece" data-tone={ruleTones[index]}>
+        <b lang="en"><EnglishWords text={piece.token}/></b>
+        <span lang="pt-BR">{piece.meaning}</span>
+      </li>
+    </Fragment>)}
+  </ul>;
+}
+
 function ComicRule({ page }: { page: Extract<PartTwoPage, { kind: "Explicação" }> }) {
   return <section className="fd-rule fd1-rule" aria-label={page.title}>
-    <ul className="fd1-rule-formula" aria-label="Partes da frase">
-      {page.pieces.map((piece, index) => <Fragment key={piece.token}>
-        {index > 0 && <li className="fd1-rule-plus" aria-hidden="true">+</li>}
-        <li className="fd1-rule-piece" data-tone={ruleTones[index]}>
-          <b lang="en"><EnglishWords text={piece.token}/></b>
-          <span lang="pt-BR">{piece.meaning}</span>
-        </li>
-      </Fragment>)}
-    </ul>
-    <ol className="fd1-rule-examples" aria-label="Exemplos da regra">
+    <RuleFormula pieces={page.pieces} vocabularyLabel={page.vocabulary ? "Palavras de lugar" : undefined}/>
+    <ol className="fd1-rule-examples" data-panel-count={page.examples.length} aria-label="Exemplos da regra">
       {page.examples.map(example => {
         const tokens = example.tokens ?? example.line.en.split(" ").map((text, piece) => ({ text, piece }));
         return <li key={example.line.en} className="fd1-study-panel">
@@ -227,7 +234,7 @@ function ChallengeActions({ placed, full, onEdit, onCheck, showEditing = true }:
   </div>;
 }
 
-type ComicChallengeProps<Page> = Omit<Props, "page" | "count" | "onPlace" | "readingLanguage"> & {
+type ComicChallengeProps<Page> = Omit<Props, "page" | "count" | "onPlace"> & {
   page: Page;
 };
 type RequestPage = Extract<PartTwoPage, { kind: "Desafio"; partialRequest: object }>;
@@ -248,6 +255,10 @@ function PartialRequest({ page, attempt, onAttempt, cue, portrait }: ComicChalle
     en: `${start} ${subject} ${verb} ${article} ${end}`,
     pt: round.translation,
   };
+  const correctSubject = placed[0] === round.solution[0];
+  const translation = correctSubject
+    ? placed[1] === round.solution[1] ? round.translation : "Você pode virar…"
+    : "";
   const feedback = showHint ? request.answerHint
     : result === "incorrect" ? round.retryHint : "Complete os dois quadradinhos.";
 
@@ -279,9 +290,9 @@ function PartialRequest({ page, attempt, onAttempt, cue, portrait }: ComicChalle
     <section className="fd1-story fd2-story fd2-challenge fd2-partial-request" data-kind="challenge"
       data-complete={solved} aria-label="Pedido para virar a página">
       <StoryPanel page={{ id: page.id, ...art }} portrait={portrait} placement={art.placement ?? (solved ? placements.reveal : placements.challenge)}
-        expanded={solved} variant={solved ? "dialogue" : "exercise"}>
+        expanded={solved || Boolean(translation)} variant={solved ? "dialogue" : "exercise"}>
         {solved ? <div className="fd1-bubble-body fd2-reply-balloon">
-          <small>Rafael</small><SpokenLine line={request.closing} language="en"/>
+          <small>Rafael</small><SpokenLine line={request.closing}/>
         </div> : <div className="fd1-bubble-body fd2-request-bubble" role="group" aria-label="Balão de Rafael">
           <div className="fd2-request-sentence" lang="en">
             {round.solution.map((_, slot) => <Fragment key={slot}>
@@ -294,11 +305,12 @@ function PartialRequest({ page, attempt, onAttempt, cue, portrait }: ComicChalle
             </Fragment>)}
             <b>{end}</b>
           </div>
+          {translation && <span className="fd1-translation" lang="pt-BR" aria-live="polite">{translation}</span>}
         </div>}
       </StoryPanel>
       {solved ? <div className="fd1-story-strip fd2-reply fd2-request-solved" role="status">
-        <CompletedLine line={line} language="en"/>
-        <CompletedLine line={request.reply} language="en" speaker="Ana"/>
+        <CompletedLine line={line}/>
+        <CompletedLine line={request.reply} speaker="Ana"/>
         <strong>Você completou o diálogo!</strong>
       </div> : <div className="fd1-story-strip fd2-challenge-controls">
         <div className="fd2-instruction" lang="pt-BR">
@@ -326,8 +338,10 @@ function ComicChallenge({ page, attempt, onAttempt, cue, portrait }: ComicChalle
   const solved = result === "correct" && roundIndex === 1;
   const requestRound = page.rounds[0];
   const requestLine = { en: requestRound.solution.map(i => requestRound.bank[i]).join(" "), pt: requestRound.translation };
+  const firstIncorrect = placed.findIndex((word, index) => word !== round.solution[index]);
+  const translation = round.translations?.[firstIncorrect === -1 ? placed.length : firstIncorrect];
   const directions = round.choice ? "Escolha uma opção e toque em Conferir."
-    : `Use ${round.solution.length} palavras. Selecione uma e depois o balão.`;
+    : "Arraste as palavras ou toque nelas e depois no balão.";
   const help = result === "incorrect" ? round.retryHint : directions;
   const placement = round.art.placement ?? unanchored;
   const lookup = useContext(MeaningContext);
@@ -358,13 +372,14 @@ function ComicChallenge({ page, attempt, onAttempt, cue, portrait }: ComicChalle
         expanded={placed.length > 0} variant={solved ? "dialogue" : "exercise"}>
         {solved ? <div className="fd1-bubble-body fd2-reply-balloon" role="status">
           <small>{round.speaker ?? (round.choice ? "Resposta" : "Rafael")}</small>
-          <SpokenLine line={{ en: placed.map(i => round.bank[i]).join(" "), pt: round.translation }} language="en"/>
+          <SpokenLine line={{ en: placed.map(i => round.bank[i]).join(" "), pt: round.translation }}/>
         </div> : round.choice ? <div className="fd1-bubble-body fd2-choice-preview">
           <span className="fd1-slots" lang="en">{placed.length ? <b>{round.bank[placed[0]]}</b> : <i aria-hidden="true"/>}</span>
-        </div> : <Assembly words={round.bank} placed={placed} slots={round.solution.length} speaker={round.speaker}/>}
+        </div> : <Assembly words={round.bank} placed={placed} slots={round.solution.length}
+          translation={translation} speaker={round.speaker}/>}
       </StoryPanel>
       {solved ? <div className="fd1-story-strip fd2-reply fd2-solved" role="status">
-        <CompletedLine line={requestLine} language="en" speaker={requestRound.speaker ?? (requestRound.choice ? "Resposta" : "Rafael")}/>
+        <CompletedLine line={requestLine} speaker={requestRound.speaker ?? (requestRound.choice ? "Resposta" : "Rafael")}/>
         <strong>{round.choice ? "Você completou o desafio!" : "Você completou o diálogo!"}</strong>
       </div> : <div className="fd1-story-strip fd2-challenge-controls">
         <div className="fd2-instruction" lang="pt-BR" aria-live="polite" aria-atomic="true">
@@ -377,7 +392,7 @@ function ComicChallenge({ page, attempt, onAttempt, cue, portrait }: ComicChalle
         {round.choice ? <div className="fd1-words fd2-tray" data-choice role="group" aria-label="Escolhas do desafio" lang="en">
           {round.bank.map((choice, index) => <button type="button" key={choice} className="fd1-word"
             aria-pressed={placed[0] === index} onClick={() => edit([index])}>{choice}</button>)}
-        </div> : <WordTray words={round.bank} order={round.bank.map((_, i) => i)} placed={placed}/>}
+        </div> : <WordTray words={round.bank} order={round.order ?? round.bank.map((_, i) => i)} placed={placed}/>}
         <ChallengeActions placed={placed} full={full} onCheck={check} onEdit={edit} showEditing={!round.choice}/>
       </div>}
     </section>

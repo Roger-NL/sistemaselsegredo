@@ -45,8 +45,6 @@
   color: #396958;
   font: 700 max(12px, calc(var(--fd1-translation-size) * .78))/1 var(--comic-body);
 }
-.fd[data-fd-comic] .fd2-study .fd1-study-art img { aspect-ratio: 16 / 9; object-position: center; }
-.fd[data-fd-comic] .fd2-study .fd1-study-caption { grid-template-columns: minmax(0, 1fr); }
 .fd2-completed-line > .fd1-spoken-line, .fd2-completed-line > .fd1-translation { grid-column: 2; }
 .fd2-completed-line > .fd1-translation { color: #48574c; font: 500 .88em/1.14 var(--comic-body); }
 .fd2-challenge .fd2-challenge-controls {
@@ -102,52 +100,6 @@
     padding-inline: 6px;
     background: #f5f6ee;
   }
-  .fd[data-fd-comic] .fd2-study .fd1-study-art img { aspect-ratio: 1; object-position: center 45%; }
-  .fd[data-fd-comic] .fd1-page:has(.fd2-study.fd1-strip) {
-    grid-template-rows: auto minmax(min-content, 1fr) auto;
-  }
-  .fd[data-fd-comic] .fd1-page:has(.fd2-study.fd1-strip) > .fd-workspace { display: grid; align-items: stretch; }
-  .fd[data-fd-comic] .fd-workspace > .fd2-study.fd1-strip {
-    align-self: stretch;
-    grid-template-rows: none;
-    grid-auto-rows: minmax(min-content, 1fr);
-  }
-  .fd[data-fd-comic] .fd2-study.fd1-strip .fd1-study-panel {
-    display: grid;
-    grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
-    min-height: clamp(116px, 34vw, 176px);
-  }
-  .fd[data-fd-comic] .fd2-study.fd1-strip .fd1-study-art {
-    position: relative;
-    border-inline-end: 2px solid transparent;
-  }
-  .fd[data-fd-comic] .fd2-study.fd1-strip .fd1-study-art img {
-    --fd-art-fade-direction: to right;
-    position: absolute;
-    inset: 0;
-    height: 100%;
-    aspect-ratio: auto;
-    object-position: var(--fd2-strip-image-focus, center 49%);
-  }
-  .fd[data-first-day-page="meet-leo-3"] .fd1-study-panel:first-child { --fd2-strip-image-focus: center 39%; }
-  .fd[data-fd-comic] .fd2-study.fd1-strip figcaption {
-    display: grid;
-    align-content: center;
-    gap: 5px;
-    min-width: 0;
-    padding: 8px clamp(8px, 2.55vw, 15px);
-  }
-  .fd[data-fd-comic] .fd2-study.fd1-strip .fd1-study-label {
-    position: static;
-    padding: 0;
-    border: 0;
-    color: #35675a;
-    background: transparent;
-    font-size: clamp(13px, 3.75vw, 17px);
-  }
-  .fd[data-fd-comic] .fd2-study.fd1-strip .fd1-study-caption { padding: 0; border: 0; background: transparent; }
-  .fd[data-fd-comic] .fd2-study.fd1-strip .fd1-study-line { font-size: clamp(17px, 4.7vw, 22px); }
-  .fd[data-fd-comic] .fd2-study.fd1-strip .fd1-study-translation { font-size: clamp(14px, 3.8vw, 18px); }
   .fd2-story .fd2-reply { min-height: 0; padding-block: 7px; }
   .fd2-completed-line { gap: 2px .55em; font-size: clamp(16px, 4.18vw, 20px); }
   .fd[data-fd-comic] .fd2-challenge .fd2-challenge-controls {
@@ -159,7 +111,7 @@
   .fd2-challenge .fd2-tray { grid-area: auto; }
   .fd2-challenge .fd2-check-actions { grid-area: auto; justify-content: end; gap: 6px; }
   .fd[data-fd-comic] .fd2-challenge .fd2-tray .fd1-word { min-width: 14%; padding-inline: 4px; }
-  .fd[data-first-day-page="meet-leo-5"] .fd2-challenge .fd2-tray {
+  .fd:is([data-first-day-page="meet-leo-5"], [data-first-day-page="the-comic-5"]) .fd2-challenge .fd2-tray {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -456,20 +408,4 @@ html body .lo-app.fd[data-fd-comic] .fd1-nav > button:disabled .br-button-face {
   }
   .fd2-request-solved .fd2-completed-line > :is(strong, .fd1-spoken-line, .fd1-translation) { display: block; }
 
-  .fd[data-fd-study][data-fd-comic] .fd-workspace > .fd2-study.fd1-strip {
-    height: 100%;
-    grid-template-rows: minmax(min-content, 1fr);
-    padding-bottom: 4px;
-  }
-  .fd[data-fd-comic] .fd2-study.fd1-strip .fd1-study-art {
-    position: relative;
-    flex: 1 1 auto;
-    min-height: clamp(132px, 23dvh, 240px);
-  }
-  .fd[data-fd-comic] .fd2-study.fd1-strip .fd1-study-art img {
-    position: absolute;
-    inset: 0;
-    height: 100%;
-    aspect-ratio: auto;
-  }
 }

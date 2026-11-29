@@ -15,10 +15,11 @@ export type ComicAction = PageInfo & {
   aside?: CharacterLine;
   reply: Bilingual & { speaker?: string };
 };
-export type ComicExample = { context: string; line: Bilingual; art: PartTwoArt };
+export type ComicExample = { context?: string; line: Bilingual; art: PartTwoArt; focus?: string };
+export type RulePiece = { token: string; meaning: string };
 type ComicExamples = PageInfo & { kind: "Tirinha"; panels: readonly ComicExample[] };
 type ComicRule = PageInfo & {
-  kind: "Explicação"; pieces: readonly { token: string; meaning: string }[];
+  kind: "Explicação"; pieces: readonly RulePiece[]; vocabulary?: true;
   examples: readonly {
     line: Bilingual; explanation: string; art: PartTwoArt;
     tokens?: readonly { text: string; piece?: number }[];
@@ -26,6 +27,8 @@ type ComicRule = PageInfo & {
 };
 export type ComicRound = {
   instruction: string; bank: readonly string[]; solution: readonly number[]; translation: string; art: PartTwoArt;
+  order?: readonly number[];
+  translations?: readonly string[];
   speaker?: string;
   label: string;
   retryHint: string;
@@ -56,14 +59,16 @@ const request = comicArt(2, "pedido", "Rafael se inclina para olhar o gibi que A
 const show = comicArt(2, "mostra", "Ana gira o gibi aberto para Rafael e aponta para a torre e as arcadas.");
 const reaction = comicArt(2, "reacao", "Rafael olha a ilustração e sorri para Ana.");
 const agreement = comicArt(2, "confirma", "Ana sorri para Rafael.");
-const see = comicArt(2, "ver", "Rafael estende a mão para olhar o gibi que Ana lhe oferece.");
-const offer = comicArt(2, "oferecer", "Rafael segura o gibi aberto e o inclina para que Ana veja o desenho.");
-const beforeTurn = comicArt(2, "desafio", "Ana pinça o canto da página que mostra a torre e as arcadas. Rafael acompanha o gesto.");
-const reveal = comicArt(2, "revelacao", "Ana vira a folha e revela a Rafael um veleiro de vela vermelha na página seguinte.");
+
+function locationArt(file: string, alt: string, hasPortrait = false): PartTwoArt {
+  const image = { src: `/first-day-part-two/pc/lugar-${file}.webp`, width: 1280, height: 960, alt };
+  const portraitImage = hasPortrait
+    ? { src: `/first-day-part-two/celular/lugar-${file}.webp`, width: 900, height: 1350, alt }
+    : image;
+  return { image, portraitImage };
+}
 
 const base = { part: 2, partTitle: "O desenho no gibi" } as const;
-const canISee = { en: "Can I see?", pt: "Posso ver?" };
-const canYouShowMe = { en: "Can you show me?", pt: "Você pode me mostrar?" };
 
 export const partTwoPages: readonly PartTwoPage[] = [
   {
@@ -84,43 +89,74 @@ export const partTwoPages: readonly PartTwoPage[] = [
     reply: { en: "I know, right?", pt: "Pois é, né?" },
   },
   {
-    ...base, id: "the-comic-3", kind: "Tirinha", title: "Pedidos diferentes",
-    caption: "Rafael fala nos três exemplos. Repare em quem olha e quem mostra o gibi.",
+    ...base, id: "the-comic-3", kind: "Tirinha", title: "Onde está?",
+    caption: "No pátio, Rafael fala sobre onde está a mochila. Repare nos gestos dele nos três quadros.",
     panels: [
-      { context: "Rafael quer olhar", line: canISee, art: see },
-      { context: "Ana mostra a Rafael", line: canYouShowMe, art: show },
-      { context: "Rafael se oferece para mostrar", line: { en: "Can I show you?", pt: "Posso te mostrar?" }, art: offer },
+      {
+        line: { en: "It’s here.", pt: "Está aqui." }, focus: "here",
+        art: locationArt("tirinha-here", "Rafael aponta com as duas mãos para a mochila ao lado dos seus pés."),
+      },
+      {
+        line: { en: "It’s there.", pt: "Está ali." }, focus: "there",
+        art: locationArt("tirinha-there", "Rafael aponta com as duas mãos para a mochila em cima de um banco mais distante."),
+      },
+      {
+        line: { en: "Where is the bag?", pt: "Onde está a mochila?" }, focus: "Where",
+        art: locationArt("tirinha-where", "Rafael abre as mãos e olha para Ana enquanto pergunta pela mochila."),
+      },
     ],
   },
   {
-    ...base, id: "the-comic-4", kind: "Explicação", title: "Quem faz a ação?",
-    caption: "A palavra depois de “can” indica quem faz a ação.\nEm seguida, use o verbo na forma básica, como “see” ou “show”.",
+    ...base, id: "the-comic-4", kind: "Explicação", title: "Como dizer onde algo está",
+    caption: "Para perguntar onde está o caderno, Ana diz “Where is my notebook?”\nCom o caderno ao lado, ela diz “It’s here”. No outro banco, “It’s there”.",
+    vocabulary: true,
     pieces: [
-      { token: "Can", meaning: "abre a pergunta" },
-      { token: "I / you", meaning: "quem faz" },
-      { token: "see / show", meaning: "a ação" },
+      { token: "Here", meaning: "aqui · perto de quem fala" },
+      { token: "There", meaning: "ali · mais longe" },
+      { token: "Where", meaning: "onde · pergunta o lugar" },
     ],
     examples: [
-      { line: canISee, explanation: "Com Can I, quem age é quem fala. Aqui, Rafael quer olhar.", art: see },
-      { line: canYouShowMe, explanation: "Com Can you, quem age é quem escuta. Ana mostra o desenho, e me se refere ao Rafael.", art: show },
+      {
+        line: { en: "My notebook is here.", pt: "Meu caderno está aqui." },
+        explanation: "O caderno está perto da Ana. Por isso, ela diz “here”.",
+        art: locationArt("explicacao-here", "Ana indica o caderno que está ao alcance da mão."),
+        tokens: [{ text: "My notebook is" }, { text: "here.", piece: 0 }],
+      },
+      {
+        line: { en: "My notebook is there.", pt: "Meu caderno está ali." },
+        explanation: "Ana diz “there” porque o caderno está num banco mais longe dela.",
+        art: locationArt("explicacao-there", "Ana aponta para o caderno num banco mais distante."),
+        tokens: [{ text: "My notebook is" }, { text: "there.", piece: 1 }],
+      },
+      {
+        line: { en: "Where is my notebook?", pt: "Onde está meu caderno?" },
+        explanation: "Ana começa com “where” quando quer perguntar ao Rafael onde está o caderno.",
+        art: locationArt("explicacao-where", "Ana olha para Rafael e pergunta onde está o caderno."),
+        tokens: [{ text: "Where", piece: 2 }, { text: "is my notebook?" }],
+      },
     ],
   },
   {
-    ...base, id: "the-comic-5", kind: "Desafio", title: "Vire a página",
-    caption: "Ana segura o canto da página.",
-    revealCaption: "Ana vira a página. Tem um veleiro no desenho.",
-    partialRequest: {
-      fixed: ["Can", "turn", "page?"],
-      glossary: "turn the page = virar a página",
-      answerHint: "Coloque «you» depois de «Can» e «the» antes de «page».",
-      reply: { en: "Sure!", pt: "Claro!" }, closing: { en: "That’s so cool!", pt: "Que legal!" }, revealArt: reveal,
-    },
+    ...base, id: "the-comic-5", kind: "Desafio", title: "Onde está o gibi?",
+    caption: "No pátio, Rafael procura o gibi.",
+    revealCaption: "Ana aponta para o gibi num banco mais distante.",
     rounds: [
-      { label: "Pedido",
-        instruction: "Peça à Ana para virar a página.",
-        retryHint: "Depois de «Can», indique quem vai virar a página. Antes de «page», use a palavra que indica essa página específica.",
-        bank: ["you", "the"], solution: [0, 1], speaker: "Rafael",
-        translation: "Você pode virar a página?", art: beforeTurn },
+      {
+        label: "Rafael pergunta", speaker: "Rafael",
+        instruction: "Monte a pergunta de Rafael para descobrir onde está o gibi.",
+        retryHint: "Comece com a palavra que significa “onde”.",
+        bank: ["the", "comic?", "Where", "is", "Here", "There"], solution: [2, 3, 0, 1],
+        order: [4, 3, 1, 2, 5, 0],
+        translation: "Onde está o gibi?", translations: ["", "Onde…", "Onde está…", "Onde está o…", "Onde está o gibi?"],
+        art: locationArt("desafio-pergunta", "No pátio, Rafael pergunta à Ana onde está o gibi.", true),
+      },
+      {
+        label: "Ana responde", speaker: "Ana", choice: true,
+        instruction: "Observe a cena. O que a Ana responde?",
+        retryHint: "Ana já sabe onde está o gibi. Repare na distância.",
+        bank: ["It’s here.", "It’s there.", "Is it there?"], solution: [1], translation: "Está ali.",
+        art: locationArt("desafio-resposta", "Ana aponta para o gibi em cima de um banco distante dos dois.", true),
+      },
     ],
   },
 ];

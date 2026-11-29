@@ -175,8 +175,9 @@
 .fd[data-fd-edition] .fd1-word:disabled { opacity: .45; box-shadow: none; }
 .fd1-tip { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; }
 .fd1-tip h2, .fd1-tip ul { margin: 0; padding: 0; font: 600 clamp(15px, 1.5vw, 25px)/1.25 var(--comic-body); }
-.fd1-tip ul { display: flex; flex-wrap: wrap; padding: 0; list-style: none; font-weight: 400; }
-.fd1-tip li:not(:last-child)::after { content: "·"; margin-inline: .43em; color: #596b5d; }
+.fd1-tip ul { display: flex; flex-wrap: wrap; gap: .15em 1em; padding: 0; list-style: none; font-weight: 400; }
+.fd1-tip li { display: grid; }
+.fd1-tip li small { color: #48574c; }
 .fd1-challenge-controls {
   display: grid;
   justify-content: start;
@@ -235,12 +236,11 @@
   font: 500 clamp(15px, 1.18vw, 20px)/1.22 var(--comic-body);
 }
 .fd1-door-reply-line b { font-size: 1.24em; }
-.fd[data-fd-edition] button.fd1-door-reply-line { padding-inline-end: 39px; }
-.fd1-door-reply-line .fd-speak-icon {
+.fd[data-fd-edition] .fd1-door-reply-line:has(.fd-inline-listen) { padding-inline-end: 39px; }
+.fd1-door-reply-line .fd-inline-listen {
+  position: absolute;
   inset: 50% 0 auto auto;
   transform: translateY(-50%);
-  width: 28px;
-  height: 28px;
 }
 
 @media (max-width: 959px) and (orientation: portrait) {

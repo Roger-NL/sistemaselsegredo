@@ -27,6 +27,8 @@ html:has(.lo-app.fd), body:has(.lo-app.fd) {
   overscroll-behavior-y: none;
 }
 
+html:has(.lo-app.fd:not([data-fd-study])) { overflow: clip; }
+
 .lo-app.fd[data-lesson-theme="comic"] {
   --comic-body: "First Day Barlow", Arial, sans-serif;
   --comic-reading-ink: #46554c;

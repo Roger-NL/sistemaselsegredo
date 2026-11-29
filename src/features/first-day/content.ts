@@ -75,16 +75,17 @@ export type GuidedPage = StoryPage & WordSequence & {
   caption: string;
   detail?: FirstDayArt;
   voice: DialogueClip;
-  translationVoice?: NarrationClip;
   translations: readonly string[];
 };
+
+export type StoryTip = { title: string; phrases: readonly { line: string; translation: string }[] };
 
 export type ReactionPage = StoryPage & {
   kind: "Reação";
   caption: string;
   narration: NarrationClip;
   reply: CharacterReply;
-  tip?: { title: string; phrases: readonly string[] };
+  tip?: StoryTip;
 };
 
 export function storyImage(page: IllustratedPanel, portrait: boolean) {
@@ -120,9 +121,9 @@ export type RulePage = PageBase & {
 export type ChallengePage = StoryPage & WordSequence & {
   kind: "Desafio";
   instruction: "door-instruction-pt";
-  translationVoice: NarrationClip;
+  translations: readonly string[];
   voice: DialogueClip;
-  reply: { speaker: string; voice: DialogueClip; translationVoice: NarrationClip };
+  reply: CharacterReply;
 };
 
 export type FirstDayPage = GuidedPage | ReactionPage | ExamplesPage | RulePage | ChallengePage | PartTwoPage | SequelPage;
@@ -140,7 +141,7 @@ const firstPartPages: readonly FirstDayPage[] = [
     kind: "Ação",
     scene: "sit",
     title: "Peça permissão",
-    caption: `${narration.lunchtime.translation} ${narration["empty-chair"].translation}`,
+    caption: `${narration["lunchtime-pt"].text} ${narration["empty-chair-pt"].text}`,
     ...art.arrival,
     detail: art.chair,
     voice: "learner-seat",
@@ -153,11 +154,11 @@ const firstPartPages: readonly FirstDayPage[] = [
     id: "ana-makes-room",
     kind: "Reação",
     title: "Ana abre espaço",
-    caption: narration["ana-looks-up"].translation,
+    caption: narration["ana-looks-up-pt"].text,
     ...art.anaMakesRoom,
     narration: "ana-looks-up-pt",
     reply: { speaker: "Ana", translation: "Claro!", voice: "ana-sure" },
-    tip: { title: "Outras formas de dizer «claro»", phrases: ["Of course!", "Go ahead.", "No problem."] },
+    tip: { title: "Outras formas de dizer «claro»", phrases: [{ line: "Of course!", translation: "Claro!" }, { line: "Go ahead.", translation: "Pode sim." }, { line: "No problem.", translation: "Sem problema." }] },
   },
   {
     ...firstPart,
@@ -168,21 +169,20 @@ const firstPartPages: readonly FirstDayPage[] = [
     caption: narration["rafael-sits-pt"].text,
     ...art.seated,
     voice: "rafael-intro",
-    translationVoice: "rafael-intro-pt",
     words: ["I’m", "Rafael,", "by", "the", "way."],
     order: [2, 0, 4, 1, 3],
-    translations: ["", "Eu sou…", "Eu sou o Rafael…", "Eu sou o Rafael…", "Eu sou o Rafael…", narration["rafael-intro-pt"].text],
+    translations: ["", "Eu sou…", "Eu sou o Rafael…", "Eu sou o Rafael…", "Eu sou o Rafael…", "Aliás, eu sou o Rafael."],
   },
   {
     ...firstPart,
     id: "ana-introduces-herself",
     kind: "Reação",
     title: "Ana se apresenta",
-    caption: narration["ana-introduces-herself"].translation,
+    caption: narration["ana-introduces-herself-pt"].text,
     ...art.anaIntroducesHerself,
     narration: "ana-introduces-herself-pt",
     reply: { speaker: "Ana", translation: "Eu sou a Ana.", voice: "ana-intro" },
-    tip: { title: "Outras formas de se apresentar", phrases: ["You can call me Ana.", "I go by Ana."] },
+    tip: { title: "Outras formas de se apresentar", phrases: [{ line: "You can call me Ana.", translation: "Pode me chamar de Ana." }, { line: "I go by Ana.", translation: "Me chamam de Ana." }] },
   },
   {
     ...firstPart,
@@ -221,9 +221,9 @@ const firstPartPages: readonly FirstDayPage[] = [
     ...art.door,
     words: ["Can", "I", "close", "the", "door?"],
     order: [4, 2, 0, 3, 1],
-    translationVoice: "door-answer-pt",
+    translations: ["", "", "Posso…", "Posso fechar…", "Posso fechar a…", "Posso fechar a porta?"],
     voice: "challenge-door",
-    reply: { speaker: "Ana", voice: "ana-door-reply", translationVoice: "ana-door-reply-pt" },
+    reply: { speaker: "Ana", voice: "ana-door-reply", translation: "Claro! Está barulhento lá fora." },
   },
 ];
 

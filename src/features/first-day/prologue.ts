@@ -5,7 +5,9 @@ type ProloguePanel = {
   caption: string;
   image: string;
   alt: string;
-  audio: FirstDayVoiceClip;
+  audio: FirstDayVoiceClip | null;
+  line?: string;
+  translation?: string;
   pieces: ReadonlyArray<{ word: string; voice: FirstDayVoiceClip; translation: string }>;
 };
 
@@ -31,10 +33,12 @@ export const prologue = {
   },
   language: {
     title: "Antes do almoço",
-    caption: "The door is still closed.",
+    caption: "Leia a frase em inglês e veja a tradução logo abaixo.",
+    line: "The door is still closed.",
+    translation: "A porta ainda está fechada.",
     image: "porta",
     alt: "A porta do refeitório vista do corredor, antes de abrir para o almoço.",
-    audio: "tutorial-switch",
+    audio: "tutorial-door-en",
     pieces: [],
   },
   arrival: {
@@ -42,11 +46,12 @@ export const prologue = {
     caption: "Rafael abre a porta.",
     image: "abertura",
     alt: "Rafael abre a porta verde. Do outro lado, a luz entra pelas janelas do refeitório.",
-    audio: "tutorial-arrival",
+    audio: null,
+    line: "I made it to the cafeteria.",
+    translation: "Cheguei ao refeitório.",
     pieces: [],
   },
 } as const satisfies Record<string, ProloguePanel>;
 
-export const doorCaptionPt = "A porta ainda está fechada.";
 export type PrologueStep = keyof typeof prologue;
 export const prologueOrder: readonly PrologueStep[] = ["intro", "drag", "language", "arrival"];

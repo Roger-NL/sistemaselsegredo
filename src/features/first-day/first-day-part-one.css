@@ -131,7 +131,7 @@ html body .lo-app.fd[data-lesson-theme][data-fd-edition][data-first-day-page="cl
 .fd1-caption p { margin: 0; font: 500 clamp(15px, min(1.56vw, 3.1dvh), 26px)/1.24 var(--comic-body); }
 .fd1-listen { display: flex; align-items: center; gap: 5px; }
 .fd1-listen:empty { display:none; }
-.fd1-listen :is(button.fd-narration-control, .fd1-language) {
+.fd1-listen button.fd-narration-control {
   position: relative;
   display: inline-grid; place-items: center;
   padding: 2px 5px;
@@ -147,53 +147,6 @@ html body .lo-app.fd[data-lesson-theme][data-fd-edition][data-first-day-page="cl
 .fd1-listen button::after { content: ""; position: absolute; inset: -5px -2px; }
 .fd1-listen button:focus-visible { outline-offset: 2px; }
 .fd1-headline > .fd1-listen { flex: none; }
-.fd1-headline .fd1-language, .fd1-progress .fd1-language { white-space: nowrap; }
-.fd1-language-preview { position: relative; display: inline-flex; flex: none; }
-/* Reserve the last 300ms of each cycle for the pulse and start it after a full interval. */
-.fd1-language-preview[data-fd-language-attention] > .fd1-language {
-  animation: fd1-language-reading-pulse 15s cubic-bezier(.77, 0, .175, 1) 300ms infinite;
-}
-.fd1-language-preview[data-fd-language-attention]::before {
-  content: "";
-  position: absolute;
-  inset: -2px;
-  border-radius: 8px;
-  box-shadow: 0 0 8px 3px #e4b94d;
-  opacity: 0;
-  pointer-events: none;
-  animation: fd1-language-reading-glow 15s cubic-bezier(.77, 0, .175, 1) 300ms infinite;
-}
-@keyframes fd1-language-reading-pulse {
-  0%, 98%, 100% { transform: none; }
-  99% { transform: scale(1.05); }
-}
-@keyframes fd1-language-reading-glow {
-  0%, 98%, 100% { opacity: 0; }
-  99% { opacity: .55; }
-}
-.fd1-language-countdown {
-  position: absolute;
-  inset: auto 0 -5px;
-  height: 3px;
-  border-radius: 5px;
-  overflow: hidden;
-  background: #dcd7c8;
-  pointer-events: none;
-}
-.fd1-language-countdown > span {
-  display: block;
-  height: 100%;
-  background: var(--fd1-teal, #39776b);
-  border-radius: inherit;
-  transform-origin: left center;
-  animation: fd1-language-time linear both;
-}
-@keyframes fd1-language-time { from { transform: scaleX(1); } to { transform: scaleX(0); } }
-@media (prefers-reduced-motion: reduce) {
-  .fd1-language-preview[data-fd-language-attention] > .fd1-language,
-  .fd1-language-preview[data-fd-language-attention]::before { animation: none; }
-  .fd1-language-countdown > span { animation-timing-function: steps(5, end); }
-}
 
 .fd1-nav {
   z-index: 2;
@@ -303,7 +256,7 @@ html body .lo-app.fd[data-fd-edition] .fd1-nav .br-button-face {
   }
   html body .lo-app.fd[data-fd-edition] .fd1-nav > :is(.lo-secondary, [data-lesson-button]),
   html body .lo-app.fd[data-fd-edition] .fd1-nav .br-button-face { width:100%; font-size:17px !important; }
-  html body .lo-app.fd[data-lesson-theme][data-fd-edition][data-fd-study] { height:auto; min-height:100dvh; grid-template-rows:auto 1fr; overflow:visible; background-size:100% auto; }
+  html body .lo-app.fd[data-lesson-theme][data-fd-edition][data-fd-study] { height:auto; min-height:100dvh; grid-template-rows:auto 1fr; background-size:100% auto; }
   .fd[data-fd-study] .fd1-page { grid-template-rows:auto auto auto; overflow:visible; }
   .fd[data-fd-study] .fd1-page > .fd-workspace { overflow:visible; }
 }

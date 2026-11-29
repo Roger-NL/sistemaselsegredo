@@ -4,16 +4,16 @@ import { useState } from "react";
 import { DragSource, DropTarget, LessonDragProvider, useLessonDrag } from "../first-encounters/LessonDrag";
 import type { LessonSoundCue } from "../first-encounters/lesson-sounds";
 import type { ChallengeAttempt } from "./first-day-progress";
-import { ComicStrip, StudyArt } from "./PartTwoMoment";
-import type { Bilingual, PartTwoArt } from "./part-two-content";
+import { ComicStrip, RuleFormula, StudyArt, StudyWords } from "./PartTwoMoment";
+import type { PartTwoArt } from "./part-two-content";
 import { StoryPanel, type BalloonPrint } from "./StoryPanel";
+import { StoryTips } from "./StoryTips";
 import type { SequelExercise, SequelPage, SequelPanel } from "./sequel-content";
 import { sequelBalloonPrints, sequelSpeechBeats, sequelSpeechSplit } from "./sequel-balloon-layout";
 import { sequelHintSlots, sequelPlacementWithHints, sequelWordBank } from "./sequel-word-bank";
 import { sequelWordTranslation } from "./sequel-word-translations";
 import { EnglishWords } from "./WordMeaning";
 
-type Language = keyof Bilingual;
 const balloonId = "first-day-sequel-balloon";
 
 const balloonPrints = {
@@ -31,30 +31,25 @@ const balloonPrints = {
   },
 } satisfies Record<string, BalloonPrint>;
 
-function artId(panel: SequelPanel) {
-  return panel.art.image.src.split("/").at(-1)?.replace(/\.webp$/, "") ?? "";
+function artId(art: PartTwoArt) {
+  return art.image.src.split("/").at(-1)?.replace(/\.webp$/, "") ?? "";
 }
 
-function printFor(panel: SequelPanel) {
-  const focus = panel.portraitFocus ?? (panel.line?.speaker === "Rafael" ? "right" : panel.line?.speaker === "Ana" ? "left" : "center");
-  return sequelBalloonPrints[artId(panel)] ?? balloonPrints[focus];
+function printFor(art: PartTwoArt, speaker: string | undefined, portraitFocus?: SequelPanel["portraitFocus"]) {
+  const focus = portraitFocus ?? (speaker === "Rafael" ? "right" : speaker === "Ana" ? "left" : "center");
+  return sequelBalloonPrints[artId(art)] ?? balloonPrints[focus];
 }
 
-function SpokenLine({ panel, lang }: { panel: SequelPanel; lang: Language }) {
+function SpokenLine({ panel }: { panel: SequelPanel }) {
   const { line } = panel;
   if (!line) return null;
-  const id = artId(panel);
+  const id = artId(panel.art);
   const parts = sequelSpeechBeats[id];
-  const showTranslation = !parts || id === "v2-rafael-despede";
   return (parts ?? [line]).map((part, index) => <div key={part.en} data-fd-dialogue-beat=""
     className="fd1-bubble-body fd-sequel-spoken">
     {index === 0 && <small className={parts ? "sr-only" : undefined}>{line.speaker}</small>}
-    <b className="fd1-spoken-line" lang={lang === "en" ? "en" : "pt-BR"}>
-      {lang === "en" ? <EnglishWords text={part.en}/> : part.pt}
-    </b>
-    {showTranslation && <span className="fd1-translation" lang={lang === "en" ? "pt-BR" : "en"}>
-      {lang === "en" ? part.pt : <EnglishWords text={part.en}/>}
-    </span>}
+    <b className="fd1-spoken-line" lang="en"><EnglishWords text={part.en}/></b>
+    <span className="fd1-translation" lang="pt-BR">{part.pt}</span>
   </div>);
 }
 
@@ -77,38 +72,40 @@ function CheckActions({ canUndo, ready, onUndo, onCheck }: {
   </div>;
 }
 
-function Exercise({ panel, exercise, portrait, lang, placed: savedWords, guided, onEdit, onSolve, cue }: {
+function Exercise({ panel, exercise, portrait, placed: savedWords, guided, onEdit, onSolve, cue }: {
   panel: SequelPanel;
   exercise: SequelExercise;
   portrait: boolean;
-  lang: Language;
   placed: readonly number[];
   guided: boolean;
   onEdit: (placed: readonly number[]) => void;
   onSolve: () => void;
   cue: (sound: LessonSoundCue) => void;
 }) {
-  const [wrong, setWrong] = useState(false);
   const choose = exercise.mode === "choose";
-  const { words, order: answer } = choose ? { words: exercise.bank[lang], order: exercise.solution[lang] }
-    : sequelWordBank(exercise.bank[lang], exercise.solution[lang]);
-  const speaker = panel.line?.speaker ?? "Rafael";
-  const language = lang === "pt" ? "pt-BR" : "en";
+  const { cloze, scene: exerciseScene, pictureFirst } = exercise;
+  const [wrong, setWrong] = useState(() => choose && savedWords.length > 0 && savedWords[0] !== exercise.solution.en[0]);
+  const { words, order: answer } = choose ? { words: exercise.bank.en, order: exercise.solution.en }
+    : sequelWordBank(exercise.bank.en, exercise.solution.en);
+  const art = exerciseScene?.art ?? panel.art;
+  const speaker = exerciseScene?.speaker ?? panel.line?.speaker ?? "Rafael";
+  const placement = printFor(art, speaker, exerciseScene ? undefined : panel.portraitFocus);
   const instruction = exercise.instruction;
-  const translationLanguage = lang === "pt" ? "en" : "pt-BR";
   const spokenWords = answer.map(index => words[index]);
   const original = spokenWords.join(" ");
-  const splitAt = sequelSpeechSplit(artId(panel), lang, panel.line?.[lang], spokenWords);
+  const splitAt = sequelSpeechSplit(artId(art), "en", exerciseScene ? undefined : panel.line?.en, spokenWords);
   const split = splitAt > 0 && splitAt < answer.length;
   const speechEnds = split ? [splitAt, answer.length] : [answer.length];
-  const hints = exercise.prefilled ? new Set(exercise.prefilled[lang]) : sequelHintSlots(speechEnds);
+  const hints = exercise.prefilled ? new Set(exercise.prefilled.en) : sequelHintSlots(speechEnds);
   const placed = sequelPlacementWithHints(savedWords, answer, hints);
   let lastEnteredSlot = placed.length - 1;
   while (hints.has(lastEnteredSlot)) lastEnteredSlot--;
   const hasEnteredWords = lastEnteredSlot >= 0;
   const activeBeat = split && placed.length >= splitAt ? 1 : 0;
   const activeStart = speechEnds[activeBeat - 1] ?? 0;
-  const activeWords = answer.slice(activeStart, speechEnds[activeBeat]).filter((_, slot) => !hints.has(activeStart + slot));
+  const activeWords = !choose && !guided && !split
+    ? words.flatMap((_, index) => answer.some((word, slot) => word === index && hints.has(slot)) ? [] : [index])
+    : answer.slice(activeStart, speechEnds[activeBeat]).filter((_, slot) => !hints.has(activeStart + slot));
   const pieces = words.flatMap((word, index) => choose || activeWords.includes(index) ? [{ word, index }] : []);
   const mistakeAt = placed.findIndex((index, slot) => words[index] !== words[answer[slot]]);
   const correctCount = mistakeAt < 0 ? placed.length : mistakeAt;
@@ -123,6 +120,11 @@ function Exercise({ panel, exercise, portrait, lang, placed: savedWords, guided,
     setWrong(!correct);
     cue(correct ? "success" : "retry");
     if (correct) onSolve();
+  }
+
+  function select(index: number) {
+    onEdit([index]);
+    check([index]);
   }
 
   function place(value: string) {
@@ -144,18 +146,30 @@ function Exercise({ panel, exercise, portrait, lang, placed: savedWords, guided,
 
   const guidance = wrong ? "Tente outra opção." : choose ? "" : "Arraste as palavras para o balão.";
 
-  const scene = <section className="fd1-story fd-sequel-story" data-exercise="" aria-label={instruction}>
-      {choose ? <ArtOnly art={panel.art}/> : <StoryPanel page={{ id: panel.art.image.src, ...panel.art }} portrait={portrait} placement={printFor(panel)}
+  const scene = <section className="fd1-story fd-sequel-story" data-exercise="" data-picture-first={pictureFirst || undefined} aria-label={instruction}>
+      {choose ? (!pictureFirst && (cloze || exerciseScene)
+        ? <StoryPanel page={{ id: art.image.src, ...art }} portrait={portrait} placement={placement} variant="exercise">
+          <div className="fd1-bubble-body fd-sequel-spoken">
+            <small>{speaker}</small>
+            <span className="fd1-slots fd-sequel-cloze" lang="en">
+              {cloze?.before && <b>{cloze.before}</b>}
+              <i aria-hidden="true"/>
+              <span className="sr-only" lang="pt-BR">lacuna</span>
+              {cloze && <b>{cloze.after}</b>}
+            </span>
+          </div>
+        </StoryPanel>
+        : <ArtOnly art={art}/>) : <StoryPanel page={{ id: art.image.src, ...art }} portrait={portrait} placement={placement}
         variant="exercise" expanded={hasEnteredWords}>
         {speechEnds.map((end, beat) => {
           const start = speechEnds[beat - 1] ?? 0;
           const active = activeBeat === beat && placed.length < answer.length;
           const phrase = placed.slice(start, end).map(index => words[index]).join(" ");
-          const translation = hasEnteredWords ? sequelWordTranslation(original, lang, Math.min(end, correctCount), start) : "";
+          const translation = hasEnteredWords ? sequelWordTranslation(original, "en", Math.min(end, correctCount), start) : "";
           const label = `Balão de ${speaker}${split ? `. Parte ${beat + 1} de 2` : ""}${phrase ? `. ${phrase}` : ""}`;
           const slots = <>
             {!split && <small>{speaker}</small>}
-            <span className="fd1-slots" lang={language}>
+            <span className="fd1-slots" lang="en">
               {answer.slice(start, end).map((_, index) => {
                 const slot = start + index;
                 if (hints.has(slot)) return <b className="fd-sequel-prefilled" key={slot}>{words[answer[slot]]}</b>;
@@ -163,7 +177,7 @@ function Exercise({ panel, exercise, portrait, lang, placed: savedWords, guided,
                   : <i key={slot} data-lesson-drop-anchor={slot === placed.length ? "" : undefined} aria-hidden="true"/>;
               })}
             </span>
-            {translation && <span className="fd1-translation" lang={translationLanguage} aria-live="polite">{translation}</span>}
+            {translation && <span className="fd1-translation" lang="pt-BR" aria-live="polite">{translation}</span>}
           </>;
           return <div key={start} data-fd-dialogue-beat="" data-fd-active-beat={split && active ? "" : undefined}>
             {active ? <DropTarget id={balloonId} accept={["word"]} className="fd1-bubble-body fd-sequel-spoken"
@@ -174,9 +188,9 @@ function Exercise({ panel, exercise, portrait, lang, placed: savedWords, guided,
       </StoryPanel>}
       <fieldset className="fd-sequel-exercise">
         <legend lang="pt-BR">{instruction}</legend>
-        <div className="fd1-words fd-sequel-choices" data-choice={choose || undefined} lang={language}>
+        <div className="fd1-words fd-sequel-choices" data-choice={choose || undefined} data-cloze={cloze ? "" : undefined} lang="en">
           {pieces.map(({ word, index }) => choose
-            ? <button key={index} className="fd1-word" type="button" onClick={() => check([index])}>{word}</button>
+            ? <button key={index} className="fd1-word" type="button" onClick={() => select(index)}>{word}</button>
             : <DragSource key={index} className={guided && index === answer[placed.length]
             ? "fd1-word fd1-word-next" : "fd1-word"}
             item={{ id: `sequel-word-${index}`, kind: "word", value: String(index), label: word }}
@@ -193,47 +207,45 @@ function Exercise({ panel, exercise, portrait, lang, placed: savedWords, guided,
   return choose ? scene : <LessonDragProvider onDrop={item => place(item.value)} animatePlacement>{scene}</LessonDragProvider>;
 }
 
-export function SequelMoment({ page, portrait, frame, exercise, readingLanguage, exerciseLanguage = readingLanguage,
-  count, attempt, onEdit, onSolve, cue }: {
+export function SequelMoment({ page, portrait, frame, exercise, count, attempt, onEdit, onSolve, cue }: {
   page: SequelPage;
   portrait: boolean;
   frame: number;
   exercise: SequelExercise | undefined;
-  readingLanguage: "en" | "pt-BR";
-  exerciseLanguage?: "en" | "pt-BR";
   count: number;
   attempt: ChallengeAttempt | undefined;
   onEdit: (placed: readonly number[]) => void;
   onSolve: () => void;
   cue: (sound: LessonSoundCue) => void;
 }) {
-  const lang = readingLanguage === "en" ? "en" : "pt";
   if (page.kind === "Tirinha") return <ComicStrip page={page}/>;
   if (page.kind === "Explicação") return <section className="fd-rule fd1-rule" aria-label={page.title}>
+    {page.pieces && <RuleFormula pieces={page.pieces} vocabularyLabel={page.vocabularyLabel}/>}
     <div className="fd1-rule-examples" data-panel-count={page.examples.length}>
       {page.examples.map(example => <figure className="fd1-study-panel" key={example.line.en}>
         <StudyArt {...example.art} strip/>
         <figcaption className="fd1-study-caption">
-          <small className="fd1-rule-context" lang="pt-BR">{example.context}</small>
-          <b className="fd1-study-line" lang="en"><EnglishWords text={example.line.en}/></b>
+          {example.context && <small className="fd1-rule-context" lang="pt-BR">{example.context}</small>}
+          <b className="fd1-study-line" lang="en"><StudyWords text={example.line.en} focus={example.focus}/></b>
           <span className="fd1-study-translation" lang="pt-BR">{example.line.pt}</span>
+          {example.explanation && <p className="fd1-rule-note" lang="pt-BR">{example.explanation}</p>}
         </figcaption>
       </figure>)}
     </div>
   </section>;
 
   const panel: SequelPanel = page.kind === "História" ? page.panels[frame] : page.closing?.[frame] ?? { art: page.art };
-  const challenge = page.kind === "Desafio";
-  const bankLanguage = challenge ? "en" : exerciseLanguage;
-  if (exercise) return <Exercise key={`${bankLanguage}:${count}`} panel={panel} portrait={portrait} exercise={exercise}
-    lang={bankLanguage === "en" ? "en" : "pt"}
-    guided={page.kind === "História" || Boolean(page.closing && frame === 1)}
-    placed={attempt?.language === bankLanguage ? attempt.placed : []} onEdit={onEdit} onSolve={onSolve} cue={cue}/>;
+  if (exercise) return <Exercise key={count} panel={panel} portrait={portrait} exercise={exercise}
+    guided={page.kind === "História"}
+    placed={attempt?.language === "en" ? attempt.placed : []} onEdit={onEdit} onSolve={onSolve} cue={cue}/>;
 
-  return <section className="fd1-story fd-sequel-story" aria-label={page.title}>
-    {panel.line ? <StoryPanel page={{ id: panel.art.image.src, ...panel.art }} portrait={portrait} placement={printFor(panel)} variant="dialogue">
-      <SpokenLine panel={panel} lang={challenge ? "en" : lang}/>
+  const tip = page.kind === "História" ? page.tip : undefined;
+  return <section className="fd1-story fd-sequel-story" data-story-tip={tip ? "" : undefined} aria-label={page.title}>
+    {panel.line ? <StoryPanel page={{ id: panel.art.image.src, ...panel.art }} portrait={portrait}
+      placement={printFor(panel.art, panel.line.speaker, panel.portraitFocus)} variant="dialogue">
+      <SpokenLine panel={panel}/>
     </StoryPanel> : <ArtOnly art={panel.art}/>}
+    {tip && <StoryTips tip={tip}/>}
     {page.kind === "Desafio" && (!page.closing || frame === page.closing.length - 1) &&
       <output className="fd-sequel-confirmation" role="status" lang="pt-BR">{page.confirmation}</output>}
   </section>;

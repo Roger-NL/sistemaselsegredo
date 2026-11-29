@@ -5,7 +5,7 @@ import { pages } from "@/features/first-day/content";
 import { partTwoPages, type PartTwoArt } from "@/features/first-day/part-two-content";
 import { meaningOf } from "@/features/first-day/WordMeaning";
 
-it("opens all five existing Part 2 bookmarks and ships both crops of every illustration", () => {
+it("opens all five existing Part 2 bookmarks and ships every illustration", () => {
   const chapter = pages.slice(7, 12);
   expect(chapter.map(page => page.id)).toEqual([1, 2, 3, 4, 5].map(n => `the-comic-${n}`));
   expect(chapter.map(page => page.kind)).toEqual(["Ação", "Ação", "Tirinha", "Explicação", "Desafio"]);
@@ -15,16 +15,7 @@ it("opens all five existing Part 2 bookmarks and ships both crops of every illus
       case "Ação": panels.add(page.before); panels.add(page.after); break;
       case "Tirinha": page.panels.forEach(panel => panels.add(panel.art)); break;
       case "Explicação": page.examples.forEach(example => panels.add(example.art)); break;
-      case "Desafio": {
-        expect(page.partialRequest).toBeDefined();
-        for (const edition of ["image", "portraitImage"] as const) {
-          expect(page.rounds[0].art[edition].src).toMatch(/\/desafio\.webp$/);
-          expect(page.partialRequest?.revealArt[edition].src).toMatch(/\/revelacao\.webp$/);
-        }
-        page.rounds.forEach(round => panels.add(round.art));
-        if (page.partialRequest) panels.add(page.partialRequest.revealArt);
-        break;
-      }
+      case "Desafio": page.rounds.forEach(round => panels.add(round.art)); break;
     }
   }
   for (const panel of panels) {
@@ -42,14 +33,29 @@ it("pairs every assembled word with a definition and each guided drop with its t
       for (const word of page.words) expect(meaningOf(word), word).toBeTruthy();
     }
     if (page.kind === "Desafio") {
-      expect(page.rounds).toHaveLength(1);
-      const [round] = page.rounds;
-      expect(page.partialRequest?.fixed).toEqual(["Can", "turn", "page?"]);
-      expect(round.bank).toEqual(["you", "the"]);
-      expect(round.solution.map(i => round.bank[i])).toEqual(["you", "the"]);
-      for (const word of round.bank) expect(meaningOf(word), word).toBeTruthy();
+      expect(page.rounds).toHaveLength(2);
+      const [question, reply] = page.rounds;
+      expect(question.solution.map(i => question.bank[i]).join(" ")).toBe("Where is the comic?");
+      expect(question.bank.filter((_, i) => !question.solution.includes(i))).toEqual(["Here", "There"]);
+      expect(question.translations).toHaveLength(question.solution.length + 1);
+      expect(question.translations?.at(-1)).toBe(question.translation);
+      for (const word of question.bank) expect(meaningOf(word), word).toBeTruthy();
+      expect(reply?.bank).toEqual(["It’s here.", "It’s there.", "Is it there?"]);
+      expect(reply?.solution).toEqual([1]);
     }
   }
+});
+
+it("teaches here, there and where with different illustrations in each study page", () => {
+  const strip = partTwoPages.find(page => page.kind === "Tirinha")!;
+  const rule = partTwoPages.find(page => page.kind === "Explicação")!;
+  expect(strip.panels.map(panel => panel.line.en)).toEqual(["It’s here.", "It’s there.", "Where is the bag?"]);
+  expect(rule.examples.map(example => example.line.en)).toEqual([
+    "My notebook is here.", "My notebook is there.", "Where is my notebook?",
+  ]);
+  expect(new Set([...strip.panels, ...rule.examples].map(panel => panel.art.image.src)).size).toBe(6);
+  expect(meaningOf("Where")).toBe("onde");
+  expect(meaningOf("bag?")).toContain("mochila");
 });
 
 it("uses the same natural translation for Ana's reaction and the word glossary", () => {

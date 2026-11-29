@@ -14,7 +14,7 @@ describe("the last three parts of First Day", () => {
   it.each([3, 4, 5] as const)("keeps the teaching sequence in Part %s", part => {
     const chapter = sequelPages.filter(page => page.part === part);
     expect(chapter.map(page => page.kind)).toEqual([
-      ...Array(part === 5 ? 3 : 2).fill("História"),
+      ...Array(part === 5 ? 7 : 2).fill("História"),
       "Tirinha", "Explicação", "Desafio",
     ]);
     expect(chapter.find(page => page.kind === "Tirinha")?.panels).toHaveLength(3);
@@ -30,9 +30,9 @@ describe("the last three parts of First Day", () => {
     }
   });
 
-  it("makes every Léo and Rafael story panel an assembly in scene order", () => {
+  it("makes Léo and Rafael's interactive story panels assemblies in scene order", () => {
     for (const page of sequelPages) {
-      if (page.kind !== "História") continue;
+      if (page.kind !== "História" || page.id === "see-you-tomorrow-v2-goodbye") continue;
       const speakers = page.panels.flatMap(({ line }, index) =>
         line?.speaker === "Léo" || line?.speaker === "Rafael" ? [index] : []);
       const steps = getSequelSteps(page);
@@ -57,17 +57,20 @@ describe("the last three parts of First Day", () => {
     }
   });
 
-  it("splits the farewell at a word boundary and keeps the earlier rounds in one balloon", () => {
-    const page = challenge(5);
-    const line = page.closing?.[0].line;
-    const exerciseSplits = (lang: "en" | "pt") => page.exercises.map(({ bank, solution }) => {
-      const { words, order } = sequelWordBank(bank[lang], solution[lang]);
-      return sequelSpeechSplit("v2-rafael-despede", lang, line?.[lang], order.map(index => words[index]));
-    });
-    expect(exerciseSplits("en")).toEqual([0, 0, 6]);
-    expect(exerciseSplits("pt")).toEqual([0, 0, 5]);
-    expect(sequelWordTranslation(line!.en, "en", 6)).toBe("Valeu, pessoal! Tenho que ir.");
-    expect(sequelWordTranslation(line!.en, "en", 7, 6)).toBe("Até…");
+  it("assembles Rafael’s short acceptance in one balloon with a progressive translation", () => {
+    const page = sequelPages.find(item => item.id === "see-you-tomorrow-v2-bell");
+    if (page?.kind !== "História") throw new Error("Missing Part 5 bell scene");
+    const panel = page.panels[0];
+    const line = panel.line!;
+    const { exercise } = getSequelSteps(page)[0];
+    const { words, order } = sequelWordBank(exercise.bank.en, exercise.solution.en);
+    const spoken = order.map(index => words[index]);
+    expect(page.caption).toBe("O sinal toca. Rafael se levanta.");
+    expect(line).toEqual({ speaker: "Rafael", en: "I’m in!", pt: "Tô dentro!" });
+    expect(spoken.join(" ")).toBe(line.en);
+    expect(sequelSpeechSplit("v2-rafael-despede", "en", line.en, spoken)).toBe(0);
+    expect(sequelWordTranslation(line.en, "en", 1)).toBe("Tô…");
+    expect(sequelWordTranslation(line.en, "en", spoken.length)).toBe(line.pt);
   });
 
   it("offers individual words and translates every assembly in both directions", () => {
@@ -101,18 +104,54 @@ describe("the last three parts of First Day", () => {
     expect(sequelWordTranslation("Hello, Leo! Nice to meet you.", "en", 1)).toBe("Olá,");
   });
 
-  it("practices borrowing in Part 4 and ends Part 5 in story order", () => {
-    const sentences = (part: 4 | 5) => getSequelSteps(challenge(part)).map(({ exercise: { bank, solution } }) =>
-      solution.pt.map(index => bank.pt[index]).join(" "));
-    expect(sentences(4)).toEqual(["Você me emprestaria seu gibi hoje, Léo?"]);
-    expect(sentences(5)).toEqual([
-      "Amanhã, na hora do almoço", "Aqui mesmo", "Valeu, pessoal! Tenho que ir. Mas até amanhã, hein?", "Tchau! Até amanhã!",
+  it("teaches a short thank-you before Ana’s invitation and finishes the cafeteria before basketball", () => {
+    const chapter = sequelPages.filter(page => page.part === 5);
+    const [meeting, thanks, invite, farewell, goodbye, wave, exit] = chapter;
+    expect(chapter.map(page => page.id)).toEqual(
+      ["meeting", "thanks", "invite", "bell", "goodbye", "wave", "exit", "strip", "explanation", "challenge"]
+        .map(scene => `see-you-tomorrow-v2-${scene}`),
+    );
+    for (const page of [invite, goodbye, wave, exit]) expect(getSequelSteps(page)).toEqual([]);
+    if (thanks.kind !== "História" || invite.kind !== "História") throw new Error("Missing Part 5 story pages");
+    expect(thanks.panels).toHaveLength(1);
+    expect(invite.panels).toHaveLength(1);
+    expect(thanks.tip).toEqual({
+      title: "Outras formas de agradecer",
+      phrases: [{ line: "Thank you!", translation: "Obrigado!" }, { line: "Thanks a lot!", translation: "Muito obrigado!" }],
+    });
+    const lines = [meeting, thanks, invite, farewell, goodbye, wave, exit].flatMap(page => page.kind === "História"
+      ? page.panels.flatMap(({ line }) => line ? [line] : []) : []);
+    expect(lines.map(line => line.en)).toEqual([
+      "Tomorrow at lunch?", "Right here.", "Thanks, man!", "Basketball after class?", "I’m in!", "See you after class!", "See you!",
     ]);
-    expect(getSequelSteps(challenge(5)).map(step => step.panelIndex)).toEqual([0, 0, 0, 1]);
-    expect(sequelPages.find(page => page.part === 5 && page.kind === "Explicação")?.caption).toContain("Ao sair, diga");
-    expect(challenge(5).closing?.map(panel => panel.line?.pt)).toEqual([
-      "Valeu, pessoal! Tenho que ir. Mas até amanhã, hein?", "Tchau! Até amanhã!", undefined,
+    expect(lines.map(line => line.pt)).toEqual([
+      "Amanhã, no almoço?", "Aqui mesmo.", "Valeu, cara!", "Basquete depois da aula?", "Tô dentro!", "Até depois da aula!", "Até mais!",
     ]);
+    expect([thanks, invite, farewell, goodbye, wave, exit].map(page => page.caption)).toEqual([
+      "Léo empresta o gibi, e Rafael agradece pelo favor.",
+      "Ana chama os dois pra jogar depois da aula.",
+      "O sinal toca. Rafael se levanta.",
+      "Na porta, Rafael confirma que vai ver os amigos quando a aula acabar.",
+      "Ana e Léo acenam juntos. Eles ainda vão se ver hoje.",
+      "Rafael volta pra aula com o gibi.",
+    ]);
+  });
+
+  it("completes five basketball prompts and ends on the court", () => {
+    const page = challenge(5);
+    const steps = getSequelSteps(page);
+    expect(steps.every(step => step.panelIndex === undefined)).toBe(true);
+    expect(steps.map(({ exercise }) => exercise.mode)).toEqual(["choose", "choose", "assemble", "choose", "choose"]);
+    expect(steps.map(({ exercise: { bank, solution, cloze } }) =>
+      [cloze?.before, ...solution.en.map(index => bank.en[index]), cloze?.after].filter(Boolean).join(" ")
+    )).toEqual(["Come with us!", "I can stay here.", "I need to leave now.", "Come here!", "Stay with us!"]);
+    expect(steps[2].exercise.bank.en.filter((_, index) => !steps[2].exercise.solution.en.includes(index))).toEqual(["stay"]);
+    expect(steps.map(({ exercise }) => exercise.scene?.speaker)).toEqual(["Ana", "Léo", "Rafael", "Léo", "Léo"]);
+    expect(steps.map(({ exercise }) => exercise.scene?.art.image.src)).toEqual(
+      ["outra-cesta", "bola", "caderno", "chama-ana", "fica-rafael"].map(scene => `/first-day-part-five/pc/quadra-desafio-${scene}.webp`),
+    );
+    expect(page.closing).toBeUndefined();
+    expect(page.art).toEqual(steps[4].exercise.scene?.art);
   });
 
   it("leaves two hints in a new borrowing request", () => {
@@ -120,6 +159,7 @@ describe("the last three parts of First Day", () => {
     const { words, order } = sequelWordBank(bank.en, solution.en);
     const sentence = order.map(index => words[index]).join(" ");
     expect(sentence).toBe("Would you lend me your comic today, Leo?");
+    expect(solution.pt.map(index => bank.pt[index]).join(" ")).toBe("Você me emprestaria seu gibi hoje, Léo?");
     expect(prefilled?.en.map(slot => words[order[slot]])).toEqual(["Would", "your"]);
     expect(order.length - prefilled!.en.length).toBe(6);
     const storyLines = sequelPages.filter(page => page.part === 4 && page.kind === "História")

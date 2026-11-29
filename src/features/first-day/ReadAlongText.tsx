@@ -2,22 +2,17 @@
 
 import { createContext, useContext, useSyncExternalStore } from "react";
 import { EnglishWords } from "./WordMeaning";
-import type { FirstDayVoiceClip } from "./narration";
+import type { DialogueClip, FirstDayVoiceClip } from "./narration";
 import { firstDayWordTimes } from "./first-day-word-times";
 
 type WordRange = number | readonly [first: number, last: number];
-export type ReadAlongTrack = FirstDayVoiceClip | "example-window-pt" | "example-seat-pt" | "example-comic-pt";
+type TranslationTrack = `${Exclude<DialogueClip, "challenge-door">}-pt` | "door-answer-pt";
+export type ReadAlongTrack = FirstDayVoiceClip | TranslationTrack;
 type ActiveWord = { clip: FirstDayVoiceClip; index: number };
-type Translation = readonly [english: FirstDayVoiceClip, portuguese: ReadAlongTrack, words: readonly (readonly [WordRange, WordRange])[]];
+type Translation = readonly [english: DialogueClip, portuguese: TranslationTrack, words: readonly (readonly [WordRange, WordRange])[]];
 
-// Each entry ties the spoken words to the corresponding words in the other language.
-// An inclusive range keeps expressions like "pick up" and "ao lado" together.
+// Inclusive ranges keep expressions such as "by the way" and "eu sou" together.
 const translations: readonly Translation[] = [
-  ["lunchtime", "lunchtime-pt", [[[0, 1], [0, 1]], [2, 2], [[3, 4], 3], [5, 4], [6, 5], [7, 6], [[8, 9], 7], [10, 8], [11, 9]]],
-  ["empty-chair", "empty-chair-pt", [[0, 0], [[1, 2], 1], [3, 2], [4, 3], [5, 4], [6, 5], [[7, 8], [6, 7]], [[9, 10], [8, 9]], [11, 10]]],
-  ["ana-looks-up", "ana-looks-up-pt", [[0, 0], [[1, 2], [1, 3]], [3, 4], [4, 5], [5, 6], [6, 7]]],
-  ["rafael-sits", "rafael-sits-pt", [[0, 0], [1, 1], [2, 2], [3, 3], [4, [4, 5]], [5, 6], [6, [7, 8]], [7, [9, 11]], [8, 12], [9, 13], [10, 14], [11, 15], [[12, 13], [16, 17]]]],
-  ["ana-introduces-herself", "ana-introduces-herself-pt", [[0, 0], [1, [1, 3]], [2, 4], [[3, 4], [5, 6]]]],
   ["learner-seat", "learner-seat-pt", [[0, 0], [[1, 2], 1], [3, 2], [4, 3]]],
   ["ana-sure", "ana-sure-pt", [[0, 0]]],
   ["rafael-intro", "rafael-intro-pt", [[0, [1, 2]], [1, [3, 4]], [[2, 4], 0]]],
@@ -38,7 +33,6 @@ export function matchingWords(track: ReadAlongTrack, active: ActiveWord | null):
   if (track === active.clip) return active.index;
   for (const [en, pt, words] of translations) {
     if (active.clip === en && track === pt) return words.find(([from]) => contains(from, active.index))?.[1];
-    if (active.clip === pt && track === en) return words.find(([, from]) => contains(from, active.index))?.[0];
   }
 }
 

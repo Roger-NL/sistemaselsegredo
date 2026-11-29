@@ -9,20 +9,18 @@ import { matchingWords } from "@/features/first-day/ReadAlongText";
 
 it("keeps the introduction pieces, spoken line and Portuguese translation in sync", () => {
   const page = pages.find(page => page.id === "meet-ana");
-  if (page?.part !== 1 || page.kind !== "Ação" || !page.translationVoice) throw new Error("Missing bilingual introduction");
+  if (page?.part !== 1 || page.kind !== "Ação") throw new Error("Missing introduction");
   expect(page.words.join(" ")).toBe("I’m Rafael, by the way.");
   expect(dialogue[page.voice].text).toBe(page.words.join(" "));
-  expect(narration[page.translationVoice].text).toBe(page.translations.at(-1));
+  expect(page.translations.at(-1)).toBe("Aliás, eu sou o Rafael.");
 });
 
 it("ships a recording for every selectable word and every locally recorded line", () => {
   const clips = new Set<FirstDayVoiceClip>(Object.values(wordVoices));
   for (const panel of Object.values(prologue)) {
-    clips.add(panel.audio);
+    if (panel.audio) clips.add(panel.audio);
     for (const piece of panel.pieces) clips.add(piece.voice);
   }
-  clips.add("tutorial-door-en");
-  clips.add("tutorial-door-pt");
   for (const id of Object.keys({ ...dialogue, ...narration }) as Array<keyof typeof dialogue | keyof typeof narration>) {
     if (firstDayVoiceUrl(id).startsWith("/first-day-part-one/audio/")) clips.add(id);
   }
@@ -46,11 +44,10 @@ it("places the timed words of every Part 1 recording in transcript order", () =>
   }
 });
 
-it("follows the meaning across both languages without crossing narration clips", () => {
-  expect(matchingWords("lunchtime-pt", { clip: "lunchtime", index: 0 })).toEqual([0, 1]);
-  expect(matchingWords("lunchtime", { clip: "lunchtime-pt", index: 3 })).toEqual([3, 4]);
-  expect(matchingWords("empty-chair-pt", { clip: "lunchtime", index: 6 })).toBeUndefined();
-  expect(matchingWords("empty-chair-pt", { clip: "empty-chair", index: 8 })).toEqual([6, 7]);
+it("tracks Portuguese narration directly and maps English dialogue to its written translation", () => {
+  expect(matchingWords("lunchtime-pt", { clip: "lunchtime-pt", index: 3 })).toBe(3);
+  expect(matchingWords("empty-chair-pt", { clip: "lunchtime-pt", index: 6 })).toBeUndefined();
+  expect(matchingWords("learner-seat-pt", { clip: "learner-seat", index: 2 })).toBe(1);
   expect(matchingWords("rafael-intro-pt", { clip: "rafael-intro", index: 4 })).toBe(0);
   expect(matchingWords("example-seat-pt", { clip: "example-seat", index: 2 })).toBe(1);
 });

@@ -48,6 +48,13 @@ function firstDayArtFor(position: number) {
   return (portrait ? portraitImages : pageImages)[index] ?? [];
 }
 
+function sequelExerciseArt(position: number, index: number) {
+  const page = pages[position - 1];
+  if (!page || !("edition" in page) || page.kind !== "Desafio") return undefined;
+  const scene = page.exercises[index]?.scene;
+  return scene ? storyImage(scene.art, window.matchMedia(partOnePortraitMedia).matches).src : undefined;
+}
+
 function whenIdle(task: () => void) {
   if (typeof window.requestIdleCallback === "function") {
     const id = window.requestIdleCallback(task, { timeout: 750 });
@@ -105,11 +112,12 @@ export function createFirstDayArtCache() {
   return {
     warm(position: number) {
       const next = Math.max(0, position) + 1;
-      const upcoming = firstDayArtFor(next);
+      const firstExercise = sequelExerciseArt(next, 0);
+      const upcoming = firstExercise ? [firstExercise] : firstDayArtFor(next);
       const current = pages[position - 1];
       const portrait = window.matchMedia(partOnePortraitMedia).matches;
       const reveal = current?.kind !== "Desafio" ? []
-        : "edition" in current ? current.closing?.map(panel => storyImage(panel.art, portrait).src) ?? []
+        : "edition" in current ? current.exercises[0]?.scene ? [] : current.closing?.map(panel => storyImage(panel.art, portrait).src) ?? []
         : current.part !== 1 && current.partialRequest ? [storyImage(current.partialRequest.revealArt, portrait).src] : [];
       // Reaction pages can be turned immediately. Get the page beyond them
       // ready while the reader is still on the cover or doing the exercise.
@@ -151,12 +159,19 @@ export function createFirstDayArtCache() {
         cancelIdle?.();
       };
     },
-    prepare(position: number, frame?: number) {
+    warmSequelExercise(position: number, nextExercise: number) {
+      const page = pages[position - 1];
+      const hasClosing = page && "edition" in page && page.kind === "Desafio" && page.closing;
+      const next = sequelExerciseArt(position, nextExercise) ?? (hasClosing ? firstDayArtFor(position)[0] : undefined);
+      return next ? whenIdle(() => { load(next, "low"); }) : undefined;
+    },
+    prepare(position: number, frame?: number, exercise?: number) {
+      const exerciseImage = exercise === undefined ? undefined : sequelExerciseArt(position, exercise);
       const sources = firstDayArtFor(position);
       // An action or challenge shows one frame at a time. Its later reveal can load in the background.
-      const visible = frame === undefined ? sources : sources.slice(frame, frame + 1);
+      const visible = exerciseImage ? [exerciseImage] : frame === undefined ? sources : sources.slice(frame, frame + 1);
       const targets = visible.map(src => load(src, "high"));
-      if (frame !== undefined && sources[frame + 1]) load(sources[frame + 1], "low");
+      if (!exerciseImage && frame !== undefined && sources[frame + 1]) load(sources[frame + 1], "low");
       return targets.every(target => target.ready) ? null : Promise.all(targets.map(target => target.loaded));
     },
   };

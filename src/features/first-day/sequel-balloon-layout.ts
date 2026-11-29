@@ -8,6 +8,18 @@ function lettering(mouth: NonNullable<Edition["mouth"]>, space: NonNullable<Edit
   return { mouth, space, oval: [0, 0, width, 0], headTop: .025, readingOrder };
 }
 
+function courtLettering(mouth: NonNullable<Edition["mouth"]>, portraitMouth = mouth): BalloonPrint {
+  return {
+    desktop: lettering(mouth, [.28, .025, .73, .27], 300),
+    portrait: lettering(portraitMouth, [.23, .025, .78, .26], 185),
+  };
+}
+
+function cafeteriaLettering(mouth: NonNullable<Edition["mouth"]>, tailGuide: NonNullable<Edition["tailGuide"]>,
+  space: NonNullable<Edition["space"]>, width: number): Edition {
+  return { ...lettering(mouth, space, width), tailGuide };
+}
+
 // Positions are fractions of the actual desktop and portrait drawings. The
 // rectangles leave the faces, gestures and comic book outside the lettering.
 export const sequelBalloonPrints: Readonly<Record<string, BalloonPrint>> = {
@@ -40,29 +52,56 @@ export const sequelBalloonPrints: Readonly<Record<string, BalloonPrint>> = {
     portrait: { ...lettering([.429, .423], [.095, .018, .95, .235], 328), tailBeat: 1 },
   },
   "v2-rafael-combina": {
-    desktop: lettering([.713, .384], [.454, .022, .691, .28], 280),
-    portrait: lettering([.745, .43], [.16, .022, .83, .25], 238),
+    desktop: cafeteriaLettering([.713, .384], [.607, .374], [.445, .032, .677, .24], 224),
+    portrait: cafeteriaLettering([.745, .43], [.585, .438], [.25, .026, .78, .23], 168),
   },
   "v2-leo-confirma": {
-    desktop: lettering([.50, .37], [.51, .018, .726, .28], 250),
-    portrait: lettering([.54, .42], [.25, .02, .82, .229], 218),
+    desktop: cafeteriaLettering([.50, .37], [.606, .357], [.522, .032, .716, .235], 164),
+    portrait: cafeteriaLettering([.54, .42], [.628, .417], [.345, .026, .765, .213], 140),
   },
   "v2-rafael-agradece": {
-    desktop: lettering([.663, .39], [.474, .018, .652, .258], 205),
-    portrait: lettering([.74, .44], [.23, .02, .85, .269], 226),
+    desktop: cafeteriaLettering([.706, .39], [.596, .399], [.488, .035, .665, .225], 174),
+    portrait: cafeteriaLettering([.737, .445], [.584, .441], [.27, .026, .78, .235], 146),
   },
   "v2-ana-concorda": {
-    desktop: lettering([.325, .435], [.385, .024, .66, .177], 192),
-    portrait: lettering([.30, .52], [.36, .024, .90, .249], 202),
+    desktop: cafeteriaLettering([.322, .434], [.399, .407], [.385, .03, .675, .213], 258),
+    portrait: cafeteriaLettering([.342, .49], [.478, .49], [.203, .025, .75, .229], 184),
   },
   "v2-rafael-despede": {
-    desktop: lettering([.698, .197], [.29, .018, .644, .167], 445),
-    portrait: lettering([.68, .272], [.035, .023, .516, .338], 185, "stack"),
+    desktop: cafeteriaLettering([.692, .185], [.655, .155], [.386, .018, .656, .19], 135),
+    portrait: cafeteriaLettering([.666, .287], [.604, .262], [.155, .03, .55, .27], 120),
+  },
+  "cafeteria-ate-amanha": {
+    desktop: cafeteriaLettering([.58, .414], [.489, .421], [.224, .028, .516, .31], 206),
+    portrait: cafeteriaLettering([.58, .414], [.489, .421], [.25, .027, .548, .28], 163),
   },
   "v2-ana-leo-acenam": {
-    desktop: lettering([.535, .455], [.328, .022, .67, .236], 263),
-    portrait: lettering([.68, .47], [.32, .024, .89, .30], 225),
+    desktop: {
+      ...lettering([.535, .455], [.31, .026, .56, .225], 151),
+      sharedTail: {
+        fork: [.43, .205],
+        branches: [
+          { mouth: [.315, .468], bend: [.445, .29], approach: [.357, .466] },
+          { mouth: [.535, .455], bend: [.628, .216], approach: [.575, .445] },
+        ],
+      },
+    },
+    portrait: {
+      ...lettering([.707, .475], [.275, .024, .73, .27], 126),
+      sharedTail: {
+        fork: [.50, .252],
+        branches: [
+          { mouth: [.373, .508], bend: [.463, .354], approach: [.417, .505] },
+          { mouth: [.707, .493], bend: [.763, .257], approach: [.775, .486] },
+        ],
+      },
+    },
   },
+  "quadra-desafio-garrafa": courtLettering([.33, .43], [.345, .364]),
+  "quadra-desafio-bola": courtLettering([.414, .30]),
+  "quadra-desafio-caderno": courtLettering([.62, .34]),
+  "quadra-desafio-chama-ana": courtLettering([.372, .365], [.367, .445]),
+  "quadra-desafio-fica-rafael": courtLettering([.438, .389], [.419, .344]),
 };
 
 export const sequelSpeechBeats: Readonly<Record<string, readonly [Bilingual, Bilingual]>> = {
@@ -85,10 +124,6 @@ export const sequelSpeechBeats: Readonly<Record<string, readonly [Bilingual, Bil
   "v2-leo-empresta": [
     { en: "Sure, man! You can take this one today.", pt: "Claro, cara! Pode levar esse hoje." },
     { en: "And if you want, I can bring the new issue tomorrow, too.", pt: "E, se quiser, amanhã eu trago a edição nova também." },
-  ],
-  "v2-rafael-despede": [
-    { en: "Thanks, everyone! I have to go.", pt: "Valeu, pessoal! Tenho que ir." },
-    { en: "See you tomorrow, okay?", pt: "Mas até amanhã, hein?" },
   ],
 };
 

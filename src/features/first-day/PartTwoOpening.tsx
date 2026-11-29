@@ -10,7 +10,7 @@ const copy = {
   2: { title: "O desenho no gibi", description: "Ana está com um gibi aberto na mesa." },
   3: { title: "Conhecendo Léo", description: "Léo chega à mesa de Ana e Rafael." },
   4: { title: "O gibi emprestado", description: "Rafael descobre de quem é o gibi." },
-  5: { title: "Até amanhã", description: "Antes de se despedir, os amigos combinam de se ver de novo." },
+  5: { title: "Da mesa pra quadra", description: "Antes de voltar pra aula, os três combinam de jogar basquete." },
 };
 
 type SheetProps = { titleRef: RefObject<HTMLHeadingElement | null> };

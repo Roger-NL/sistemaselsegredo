@@ -1,4 +1,5 @@
-import type { Bilingual, ComicExample, PartTwoArt } from "./part-two-content";
+import type { StoryTip } from "./content";
+import type { Bilingual, ComicExample, PartTwoArt, RulePiece } from "./part-two-content";
 
 export type SequelPanel = {
   art: PartTwoArt;
@@ -12,6 +13,9 @@ export type SequelExercise = {
   bank: Record<"pt" | "en", readonly string[]>;
   solution: Record<"pt" | "en", readonly number[]>;
   prefilled?: Record<"pt" | "en", readonly number[]>;
+  scene?: { art: PartTwoArt; speaker: string };
+  cloze?: { before?: string; after: string };
+  pictureFirst?: true;
   mode: "choose" | "assemble";
 };
 
@@ -25,9 +29,9 @@ type SequelPageInfo = {
 };
 
 export type SequelPage = SequelPageInfo & (
-  | { kind: "História"; panels: readonly SequelPanel[] }
+  | { kind: "História"; panels: readonly SequelPanel[]; tip?: StoryTip }
   | { kind: "Tirinha"; panels: readonly [ComicExample, ComicExample, ComicExample] }
-  | { kind: "Explicação"; examples: readonly ComicExample[] }
+  | { kind: "Explicação"; pieces?: readonly RulePiece[]; vocabularyLabel?: string; examples: readonly (ComicExample & { explanation?: string })[] }
   | { kind: "Desafio"; art: PartTwoArt; exercises: readonly SequelExercise[]; closing?: readonly SequelPanel[]; confirmation: string }
 );
 
@@ -75,62 +79,41 @@ function sequelArt(part: keyof typeof artFolders, file: string, alt: string): Pa
   };
 }
 
+function studyArt(part: keyof typeof artFolders, file: string, alt: string, hasPortrait = false): PartTwoArt {
+  const folder = `/first-day-part-${artFolders[part]}`;
+  const image = { src: `${folder}/pc/${file}.webp`, width: 1280, height: 960, alt };
+  const portraitImage = hasPortrait
+    ? { src: `${folder}/celular/${file}.webp`, width: 900, height: 1350, alt }
+    : image;
+  return { image, portraitImage };
+}
+
 const arrivingLeo = sequelArt(3, "v2-leo-chega", "Léo chega à mesa e fala com Ana, que está com o gibi.");
 const anaIntroducing = sequelArt(3, "v2-ana-apresenta", "Ana apresenta Rafael ao Léo com um gesto de mão.");
 const rafaelGreeting = sequelArt(3, "v2-rafael-cumprimenta", "Rafael olha para Léo e o cumprimenta.");
 const leoGreeting = sequelArt(3, "v2-leo-retribui", "Léo olha para Rafael e retribui o cumprimento.");
-const introduceStrip = sequelArt(3, "v2-tirinha-apresentacao", "Ana indica Rafael ao apresentá-lo a Léo.");
-const replyStrip = sequelArt(3, "v2-tirinha-resposta", "Léo olha diretamente para Rafael e sorri ao cumprimentá-lo.");
 
 const anaExplaining = sequelArt(4, "v2-ana-explica", "Ana indica o gibi sobre a mesa enquanto conta a Rafael que Léo o emprestou.");
 const rafaelAsking = sequelArt(4, "v2-rafael-pede", "Rafael olha para Léo e faz um gesto discreto na direção do gibi que quer pegar emprestado.");
 const leoLending = sequelArt(4, "v2-leo-empresta", "Léo entrega o gibi a Rafael enquanto Ana observa.");
-const borrowStrip = sequelArt(4, "v2-tirinha-pedido", "Rafael pede o gibi emprestado apontando para o exemplar à frente de Léo.");
-const confirmBorrowStrip = sequelArt(4, "v2-tirinha-confirmacao", "Rafael indica o gibi e confirma com Léo se pode levá-lo naquele dia.");
 
 const rafaelSuggesting = sequelArt(5, "v2-rafael-combina", "Rafael aponta para a bandeja do almoço e olha para Léo, com o gibi na outra mão.");
 const leoConfirming = sequelArt(5, "v2-leo-confirma", "Léo aponta para a mesa da cafeteria onde vão se encontrar.");
 const rafaelThanking = sequelArt(5, "v2-rafael-agradece", "Rafael agradece a Léo com um sorriso e o gibi junto de si.");
-const anaAgreeing = sequelArt(5, "v2-ana-concorda", "Ana sorri e concorda com o elogio de Rafael ao Léo.");
+const anaInviting = sequelArt(5, "v2-ana-concorda", "Ana sorri e convida Rafael e Léo para jogar basquete depois da aula.");
 const rafaelSayingGoodbye = sequelArt(5, "v2-rafael-despede", "Rafael se levanta com o gibi na mão e se volta para os colegas.");
 const friendsWaving = sequelArt(5, "v2-ana-leo-acenam", "Ana e Léo acenam para Rafael da mesa.");
 const rafaelLeaving = sequelArt(5, "v2-rafael-sai", "Rafael sai da cafeteria levando o gibi emprestado.");
-const timeStrip = sequelArt(5, "v2-tirinha-horario", "Léo conversa com Rafael à mesa ao lado da bandeja do almoço.");
-const placeStrip = sequelArt(5, "v2-tirinha-local", "Léo indica a mesma mesa onde os colegas estão sentados.");
-
-const introduction = { en: "This is Rafael, our new classmate.", pt: "Esse é o Rafael, nosso colega novo." };
+const anotherHoopChallenge = sequelArt(5, "quadra-desafio-outra-cesta", "Ana e Léo vão para a outra cesta e chamam Rafael para jogar junto.");
+const stayChallenge = studyArt(5, "quadra-desafio-fica-rafael", "Ana está perto do Léo. Rafael pega a mochila e Léo pede que ele fique.", true);
 const greeting = { en: "Hello, Leo! Nice to meet you.", pt: "Olá, Léo! Prazer em te conhecer." };
-const returnedGreeting = { en: "Nice to meet you, Rafael!", pt: "Prazer em te conhecer, Rafael!" };
-const borrowing = { en: "Would you lend me this comic?", pt: "Você me emprestaria esse gibi?" };
-const permission = { en: "Can I take this one today?", pt: "Posso levar esse hoje?" };
-const time = { en: "Tomorrow at lunch.", pt: "Amanhã, na hora do almoço." };
-const place = { en: "Right here.", pt: "Aqui mesmo." };
-const goodbye = { en: "Thanks, everyone! I have to go. See you tomorrow, okay?",
-  pt: "Valeu, pessoal! Tenho que ir. Mas até amanhã, hein?" };
-
-const introductionExamples = [
-  { context: "Ana apresenta Rafael", line: introduction, art: introduceStrip },
-  { context: "Rafael cumprimenta Léo", line: greeting, art: rafaelGreeting },
-  { context: "Léo retribui o cumprimento", line: returnedGreeting, art: replyStrip },
-] as const satisfies readonly ComicExample[];
-
-const borrowExamples = [
-  { context: "Rafael pede o gibi emprestado", line: borrowing, art: borrowStrip },
-  { context: "Rafael confirma se pode levar", line: permission, art: confirmBorrowStrip },
-  { context: "Léo dá permissão", line: { en: "Sure! Go ahead.", pt: "Claro! Pode levar." }, art: leoLending },
-] as const satisfies readonly ComicExample[];
-
-const meetingExamples = [
-  { context: "Léo combina quando eles vão se ver", line: time, art: timeStrip },
-  { context: "Léo confirma o lugar", line: place, art: placeStrip },
-  { context: "Rafael agradece e se despede",
-    line: { en: "Thanks, everyone! See you tomorrow!", pt: "Valeu, pessoal! Até amanhã!" }, art: rafaelSayingGoodbye },
-] as const satisfies readonly ComicExample[];
-
+const takeComic = { en: "You can take it.", pt: "Você pode levar." };
+const takeTray = { en: "Can you take it?", pt: "Você pode levar?" };
+const takeCup = { en: "Can I take it?", pt: "Posso levar?" };
 const blank = "";
 const meetLeo = { edition: "sequel", part: 3, partTitle: "Conhecendo Léo" } as const;
 const borrowComic = { edition: "sequel", part: 4, partTitle: "O gibi emprestado" } as const;
-const seeYouTomorrow = { edition: "sequel", part: 5, partTitle: "Até amanhã" } as const;
+const seeYouTomorrow = { edition: "sequel", part: 5, partTitle: "Da mesa pra quadra" } as const;
 
 export const sequelPages: readonly SequelPage[] = [
   {
@@ -163,13 +146,42 @@ export const sequelPages: readonly SequelPage[] = [
   },
   {
     ...meetLeo, id: "meet-leo-v2-strip", kind: "Tirinha", title: "Apresentações",
-    caption: "Ana apresentou vocês. Você disse “Nice to meet you” ao Léo, que respondeu com a mesma expressão.",
-    panels: introductionExamples,
+    caption: "Você pode apresentar alguém com “This is…” ou “Meet…”. Veja como a Ana apresenta Rafael e Léo.",
+    panels: [
+      {
+        context: "Ana apresenta Rafael", line: { en: "This is Rafael.", pt: "Esse é o Rafael." },
+        art: studyArt(3, "tirinha-this-is-rafael", "Ana olha para Léo e indica Rafael à mesa da cafeteria."),
+      },
+      {
+        context: "Ana apresenta Léo", line: { en: "Rafael, this is Leo.", pt: "Rafael, esse é o Léo." },
+        art: studyArt(3, "tirinha-this-is-leo", "Ana olha para Rafael e indica Léo à mesa da cafeteria."),
+      },
+      {
+        context: "Ana usa “Meet”", line: { en: "Leo, meet Rafael.", pt: "Léo, conheça o Rafael." },
+        art: studyArt(3, "tirinha-meet-rafael", "Ana fala com Léo. Rafael sorri e leva a mão ao peito."),
+      },
+    ],
   },
   {
-    ...meetLeo, id: "meet-leo-v2-explanation", kind: "Explicação", title: "Quando alguém apresenta vocês",
-    caption: "Ana usa “This is Rafael” para apresentar Rafael.\nRafael cumprimenta Léo, e os dois dizem “Nice to meet you”.",
-    examples: [introductionExamples[0], introductionExamples[2]],
+    ...meetLeo, id: "meet-leo-v2-explanation", kind: "Explicação", title: "Quem está sendo apresentado?",
+    caption: "“This” indica alguém que está perto, como “esse” ou “essa”.\nAna usa “This is” antes do nome para apresentar a pessoa.",
+    pieces: [
+      { token: "This", meaning: "indica a pessoa" },
+      { token: "is", meaning: "é" },
+      { token: "Rafael / Leo", meaning: "quem é apresentado" },
+    ],
+    examples: [
+      {
+        context: "Com “This is”", line: { en: "Leo, this is Rafael.", pt: "Léo, esse é o Rafael." },
+        art: studyArt(3, "explicacao-this-is-rafael", "Ana se volta para Léo e indica Rafael, que está ao lado dela."),
+        explanation: "Ana chama Léo antes da vírgula. Depois, diz “this is Rafael” para apresentar Rafael.",
+      },
+      {
+        context: "Com “Meet”", line: { en: "Rafael, meet Leo.", pt: "Rafael, conheça o Léo." },
+        art: studyArt(3, "explicacao-meet-leo", "Ana chama a atenção de Rafael e indica Léo com a mão."),
+        explanation: "Ana chama Rafael e usa “meet Leo” para convidá-lo a conhecer Léo.",
+      },
+    ],
   },
   {
     ...meetLeo, id: "meet-leo-v2-challenge", kind: "Desafio", title: "Cumprimente o Léo",
@@ -208,14 +220,39 @@ export const sequelPages: readonly SequelPage[] = [
       "Monte a oferta do Léo.") }],
   },
   {
-    ...borrowComic, id: "borrow-comic-v2-strip", kind: "Tirinha", title: "Peça o gibi emprestado",
-    caption: "Rafael descobre que o gibi é do Léo. Ele diz “Would you lend me this one?” porque os dois já sabem de qual gibi estão falando.",
-    panels: borrowExamples,
+    ...borrowComic, id: "borrow-comic-v2-strip", kind: "Tirinha", title: "Take",
+    caption: "“Take” quer dizer “levar”. Veja quem leva.",
+    panels: [
+      { line: takeComic, focus: "take", art: studyArt(4, "take-tirinha-gibi", "Léo oferece o gibi a Rafael.") },
+      { line: takeTray, focus: "take", art: studyArt(4, "take-tirinha-bandeja", "Léo pede que Ana leve a bandeja.") },
+      { line: takeCup, focus: "take", art: studyArt(4, "take-tirinha-copo", "Léo pergunta se pode levar o copo.") },
+    ],
   },
   {
-    ...borrowComic, id: "borrow-comic-v2-explanation", kind: "Explicação", title: "Como pedir algo emprestado",
-    caption: "Para pedir o gibi emprestado, diga “Would you lend me this comic?”\nPara confirmar se pode levar hoje, pergunte “Can I take this one today?”",
-    examples: [borrowExamples[0], borrowExamples[1]],
+    ...borrowComic, id: "borrow-comic-v2-explanation", kind: "Explicação", title: "O que muda antes de “take”?",
+    caption: "Aqui, “take” quer dizer “levar”.\nUse esse verbo quando alguém pega algo para levar a outro lugar, como o gibi, a bandeja ou o copo.",
+    pieces: [
+      { token: "You can / Can you / Can I", meaning: "como começa" },
+      { token: "take", meaning: "levar" },
+      { token: "it / the tray", meaning: "o que se leva" },
+    ],
+    examples: [
+      {
+        line: takeComic, focus: "You can",
+        art: studyArt(4, "take-explicacao-gibi", "Léo diz a Rafael que pode levar o gibi."),
+        explanation: "Em “you can”, Léo diz ao Rafael que ele pode levar o gibi.",
+      },
+      {
+        line: takeTray, focus: "Can you",
+        art: studyArt(4, "take-explicacao-bandeja", "Léo pergunta a Ana se ela pode levar a bandeja."),
+        explanation: "Troque “you can” por “can you”. Agora Léo pergunta se a Ana pode levar a bandeja.",
+      },
+      {
+        line: takeCup, focus: "Can I",
+        art: studyArt(4, "take-explicacao-copo", "Léo pede permissão para levar o copo."),
+        explanation: "Troque “you” (você) por “I” (eu). Agora Léo pergunta se ele mesmo pode levar o copo.",
+      },
+    ],
   },
   {
     ...borrowComic, id: "borrow-comic-v2-challenge", kind: "Desafio", title: "Monte o pedido",
@@ -231,74 +268,153 @@ export const sequelPages: readonly SequelPage[] = [
     confirmation: "Boa! Você pediu o gibi emprestado.",
   },
   {
-    ...seeYouTomorrow, id: "see-you-tomorrow-v2-meeting", kind: "História", title: "Eles combinam o almoço",
-    caption: blank,
+    ...seeYouTomorrow, id: "see-you-tomorrow-v2-meeting", kind: "História", title: "A edição nova",
+    caption: "Léo vai trazer a edição nova amanhã.",
     panels: [
       { art: rafaelSuggesting, portraitFocus: "right", ...guidedLine("Rafael",
-        ["Wow, really?", "Can we meet", "at lunch, then?"],
-        ["Uau, é sério?", "Pode ser", "na hora do almoço, então?"],
-        "Sugira um encontro na hora do almoço.") },
+        ["Tomorrow", "at", "lunch?"], ["Amanhã,", "no", "almoço?"],
+        "Pergunte se vocês vão se ver amanhã no almoço.") },
       { art: leoConfirming, ...guidedLine("Léo",
-        ["Yeah!", "Tomorrow at lunch,", "right here."],
-        ["Sim!", "Amanhã, na hora do almoço,", "aqui mesmo."],
-        "Monte a confirmação do Léo.") },
+        ["Right", "here."], ["Aqui", "mesmo."],
+        "Monte a fala do Léo para confirmar o lugar.") },
     ],
   },
   {
-    ...seeYouTomorrow, id: "see-you-tomorrow-v2-thanks", kind: "História", title: "Rafael agradece",
-    caption: blank,
-    panels: [
-      { art: rafaelThanking, portraitFocus: "right", ...guidedLine("Rafael",
-        ["Thanks, man!", "You’re awesome."],
-        ["Cara, valeu!", "Você é incrível."],
-        "Agradeça ao Léo.") },
-      { art: anaAgreeing, portraitFocus: "left", line: { speaker: "Ana", en: "Yeah, he is.", pt: "Sim, ele é." } },
-    ],
+    ...seeYouTomorrow, id: "see-you-tomorrow-v2-thanks", kind: "História", title: "Agradeça ao Léo",
+    caption: "Léo empresta o gibi, e Rafael agradece pelo favor.",
+    panels: [{ art: rafaelThanking, portraitFocus: "right", ...guidedLine("Rafael",
+      ["Thanks,", "man!"], ["Valeu,", "cara!"],
+      "Agradeça ao Léo.") }],
+    tip: {
+      title: "Outras formas de agradecer",
+      phrases: [{ line: "Thank you!", translation: "Obrigado!" }, { line: "Thanks a lot!", translation: "Muito obrigado!" }],
+    },
+  },
+  {
+    ...seeYouTomorrow, id: "see-you-tomorrow-v2-invite", kind: "História", title: "Convite pra jogar",
+    caption: "Ana chama os dois pra jogar depois da aula.",
+    panels: [{
+      art: anaInviting, portraitFocus: "left", line: { speaker: "Ana", en: "Basketball after class?", pt: "Basquete depois da aula?" },
+    }],
   },
   {
     ...seeYouTomorrow, id: "see-you-tomorrow-v2-bell", kind: "História", title: "Hora de ir",
-    caption: "O sinal toca.",
-    panels: [{ art: rafaelSayingGoodbye }],
+    caption: "O sinal toca. Rafael se levanta.",
+    panels: [{
+      art: rafaelSayingGoodbye,
+      ...guidedLine("Rafael", ["I’m", "in!"], ["Tô", "dentro!"],
+        "Aceite o convite da Ana."),
+    }],
   },
   {
-    ...seeYouTomorrow, id: "see-you-tomorrow-v2-strip", kind: "Tirinha", title: "Até amanhã",
-    caption: "Vocês combinaram de se ver amanhã, na hora do almoço, nessa mesma mesa. Agora tocou o sinal. É hora de se despedir.",
-    panels: meetingExamples,
+    ...seeYouTomorrow, id: "see-you-tomorrow-v2-goodbye", kind: "História", title: "Até depois da aula",
+    caption: "Na porta, Rafael confirma que vai ver os amigos quando a aula acabar.",
+    panels: [{
+      art: studyArt(5, "cafeteria-ate-amanha", "Rafael se despede de Ana e Léo na cafeteria."),
+      line: { speaker: "Rafael", en: "See you after class!", pt: "Até depois da aula!" },
+    }],
   },
   {
-    ...seeYouTomorrow, id: "see-you-tomorrow-v2-explanation", kind: "Explicação", title: "Como combinar um encontro e se despedir",
-    caption: "“Tomorrow at lunch” indica quando, e “Right here” indica onde.\nAo sair, diga “Thanks, everyone!”, “I have to go” e “See you tomorrow!”",
-    examples: meetingExamples,
+    ...seeYouTomorrow, id: "see-you-tomorrow-v2-wave", kind: "História", title: "Até mais",
+    caption: "Ana e Léo acenam juntos. Eles ainda vão se ver hoje.",
+    panels: [{ art: friendsWaving, line: { speaker: "Ana e Léo", en: "See you!", pt: "Até mais!" } }],
   },
   {
-    ...seeYouTomorrow, id: "see-you-tomorrow-v2-challenge", kind: "Desafio", title: "Antes de sair",
-    caption: blank, art: rafaelSayingGoodbye,
+    ...seeYouTomorrow, id: "see-you-tomorrow-v2-exit", kind: "História", title: "Rafael sai",
+    caption: "Rafael volta pra aula com o gibi.",
+    panels: [{ art: rafaelLeaving }],
+  },
+  {
+    ...seeYouTomorrow, id: "see-you-tomorrow-v2-strip", kind: "Tirinha", title: "Depois da aula",
+    caption: "Depois da aula, Rafael, Ana e Léo se encontram na quadra pra jogar basquete.",
+    panels: [
+      {
+        line: { en: "Come play with us!", pt: "Vem jogar com a gente!" }, focus: "Come",
+        art: studyArt(5, "quadra-tirinha-come", "Rafael e Léo jogam basquete. Rafael chama Ana para jogar com eles."),
+      },
+      {
+        line: { en: "I can stay for one more game.", pt: "Posso ficar pra mais uma partida." }, focus: "stay",
+        art: studyArt(5, "quadra-tirinha-stay", "No fim da partida, Léo ergue a bola e Rafael diz que pode ficar para mais uma."),
+      },
+      {
+        line: { en: "I have to leave now.", pt: "Tenho que ir embora agora." }, focus: "leave",
+        art: studyArt(5, "quadra-tirinha-leave", "Depois da última cesta, Rafael olha o relógio. Ele precisa sair para pegar o ônibus."),
+      },
+    ],
+  },
+  {
+    ...seeYouTomorrow, id: "see-you-tomorrow-v2-explanation", kind: "Explicação", title: "Vir, ficar e ir embora",
+    caption: "Quando Ana diz “Come here!”, ela chama alguém pra perto. Na quadra, veja o que muda quando ela usa “stay” ou “leave”.",
+    vocabularyLabel: "Verbos e significados",
+    pieces: [
+      { token: "come", meaning: "vir pra perto" },
+      { token: "stay", meaning: "continuar no lugar" },
+      { token: "leave", meaning: "sair do lugar" },
+    ],
+    examples: [
+      {
+        line: { en: "Come here!", pt: "Vem aqui!" }, focus: "Come",
+        explanation: "Ana usa “come” porque quer que Rafael vá até onde ela está.",
+        art: studyArt(5, "quadra-explicacao-come", "Ana está perto de uma marca na quadra e chama Rafael do outro lado."),
+      },
+      {
+        line: { en: "Stay with us!", pt: "Fica com a gente!" }, focus: "Stay",
+        explanation: "Ana usa “stay” pra pedir que Léo continue ali com os dois.",
+        art: studyArt(5, "quadra-explicacao-stay", "Léo começa a guardar a bola. Ana pede que ele fique com ela e Rafael."),
+      },
+      {
+        line: { en: "I need to leave.", pt: "Preciso ir embora." }, focus: "leave",
+        explanation: "Ana usa “leave” porque vai sair da quadra, enquanto Rafael e Léo ficam.",
+        art: studyArt(5, "quadra-explicacao-leave", "Ana olha a mensagem no celular avisando que vieram buscá-la."),
+      },
+    ],
+  },
+  {
+    ...seeYouTomorrow, id: "see-you-tomorrow-v2-challenge", kind: "Desafio", title: "Desafio na quadra",
+    caption: "Imagine outras situações na quadra.",
+    art: stayChallenge,
     exercises: [
       {
-        mode: "assemble", instruction: "Confirme quando vocês vão se ver.",
-        bank: { en: ["at lunch", "Tomorrow"], pt: ["na hora do almoço", "Amanhã,"] },
-        solution: { en: [1, 0], pt: [1, 0] },
+        mode: "choose", pictureFirst: true,
+        instruction: "Ana e Léo vão jogar na outra cesta. Como Ana convida Rafael pra ir junto?",
+        bank: { en: ["Stay with us!", "Come with us!", "I need to leave."], pt: ["Fica com a gente!", "Vem com a gente!", "Preciso ir embora."] },
+        solution: { en: [1], pt: [1] },
+        scene: { art: anotherHoopChallenge, speaker: "Ana" },
       },
       {
-        mode: "assemble", instruction: "Confirme onde vocês vão se encontrar. Use as duas palavras do Léo.",
-        bank: { en: ["here", "Right"], pt: ["mesmo", "Aqui"] },
-        solution: { en: [1, 0], pt: [1, 0] },
+        mode: "choose", instruction: "Ana e Rafael vão buscar água. Léo fica na quadra com a bola. Complete a fala dele.",
+        bank: { en: ["leave", "stay", "come"], pt: ["ir embora", "ficar", "vir"] },
+        solution: { en: [1], pt: [1] }, cloze: { before: "I can", after: "here." },
+        scene: {
+          art: studyArt(5, "quadra-desafio-bola", "Léo fica na quadra com a bola enquanto Ana e Rafael saem para buscar água."),
+          speaker: "Léo",
+        },
       },
       {
-        mode: "assemble",
-        instruction: "Monte a despedida do Rafael. Primeiro agradeça, depois diga que precisa ir e, por fim, se despeça.",
-        bank: { en: ["See you tomorrow, okay?", "Thanks, everyone!", "I have to go."],
-          pt: ["Mas até amanhã, hein?", "Valeu, pessoal!", "Tenho que ir."] },
-        solution: { en: [1, 2, 0], pt: [1, 2, 0] },
+        mode: "assemble", instruction: "Rafael deixou o caderno na sala, que já vai fechar. Monte a fala dele antes de sair.",
+        bank: { en: ["to", "now.", "stay", "I", "leave", "need"], pt: ["ir", "agora.", "ficar", "Preciso", "embora"] },
+        solution: { en: [3, 5, 0, 4, 1], pt: [3, 0, 4, 1] },
+        scene: {
+          art: studyArt(5, "quadra-desafio-caderno", "Rafael se volta para os amigos antes de sair da quadra para buscar o caderno."),
+          speaker: "Rafael",
+        },
+      },
+      {
+        mode: "choose", instruction: "Ana ainda está no portão. Complete o que Léo diz pra chamar ela até a cesta.",
+        bank: { en: ["Stay", "Leave", "Come"], pt: ["Fica", "Vai embora", "Vem"] },
+        solution: { en: [2], pt: [2] }, cloze: { after: "here!" },
+        scene: {
+          art: studyArt(5, "quadra-desafio-chama-ana", "Léo chama Ana, que ainda está no portão, para perto da cesta.", true),
+          speaker: "Léo",
+        },
+      },
+      {
+        mode: "choose", instruction: "Ana já chegou perto do Léo. Rafael pega a mochila. O que Léo diz pra pedir que Rafael fique?",
+        bank: { en: ["Come", "Stay", "Leave"], pt: ["Vem", "Fica", "Vai embora"] },
+        solution: { en: [1], pt: [1] }, cloze: { after: "with us!" },
+        scene: { art: stayChallenge, speaker: "Léo" },
       },
     ],
     confirmation: "Você completou a conversa!",
-    closing: [
-      { art: rafaelSayingGoodbye, line: { speaker: "Rafael", ...goodbye } },
-      { art: friendsWaving, ...guidedLine("Ana e Léo",
-        ["Bye!", "See you tomorrow!"], ["Tchau!", "Até amanhã!"],
-        "Complete a despedida da Ana e do Léo.") },
-      { art: rafaelLeaving },
-    ],
   },
 ];

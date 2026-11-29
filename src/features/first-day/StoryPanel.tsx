@@ -8,11 +8,15 @@ import { type FirstDayArt, storyImage } from "./content";
 type Story = { id: string; image: FirstDayArt; portraitImage: FirstDayArt };
 type Point = readonly [x: number, y: number];
 type Oval = readonly [centerX: number, centerY: number, width: number, height: number];
+type TailBranch = { mouth: Point; bend: Point; approach: Point };
+type SharedTail = { fork: Point; branches: readonly [TailBranch, TailBranch] };
 type Print = {
   mouth?: Point; headTop: number; oval: Oval; completed?: Oval;
   space?: readonly [left: number, top: number, right: number, bottom: number];
   readingOrder?: "row" | "stack";
   tailBeat?: 0 | 1;
+  tailGuide?: Point;
+  sharedTail?: SharedTail;
 };
 export type BalloonPrint = { desktop: Print; portrait: Print };
 
@@ -67,7 +71,29 @@ function comicBalloonOutline(cx: number, cy: number, rx: number, ry: number, mou
 
 type BalloonBounds = { left: number; top: number; right: number; bottom: number };
 
-function pointedBalloon({ left, top, right, bottom }: BalloonBounds, mouth?: Point, sideBias = 0) {
+function forkedTailPath(root: Point, along: Point, { fork, branches }: SharedTail) {
+  const [cx, cy] = root, [ux, uy] = along, [fx, fy] = fork;
+  const reached = Math.hypot(fx - cx, fy - cy);
+  const exit = Math.min(45, reached * .55);
+  const [startX, startY] = [cx + uy * exit, cy - ux * exit];
+  const project = ({ mouth: [x, y] }: TailBranch) => x * ux + y * uy;
+  const [leading, trailing] = project(branches[0]) < project(branches[1]) ? branches : [branches[1], branches[0]];
+  const point = ([x, y]: Point, offset: number) => `${x + ux * offset} ${y + uy * offset}`;
+  function branchPath({ mouth: [x, y], bend, approach: [ax, ay] }: TailBranch, destination: string) {
+    const clearance = Math.min(5 / Math.hypot(ax - x, ay - y), .25);
+    const tip = `${x + (ax - x) * clearance} ${y + (ay - y) * clearance}`;
+    return `C ${point(bend, -2.5)} ${point([ax, ay], -2)} ${tip}
+      C ${point([ax, ay], 2)} ${point(bend, 2.5)} ${destination}`;
+  }
+  const cleft = `${fx + uy * 5} ${fy - ux * 5}`;
+  return `L ${point(root, -6)}
+    Q ${point([startX, startY], -5)} ${point(fork, -4)}
+    ${branchPath(leading, cleft)}
+    ${branchPath(trailing, point(fork, 4))}
+    Q ${point([startX, startY], 5)} ${point(root, 6)}`;
+}
+
+function pointedBalloon({ left, top, right, bottom }: BalloonBounds, mouth?: Point, sideBias = 0, tailGuide?: Point, sharedTail?: SharedTail) {
   const radius = Math.min(20, (bottom - top) * .32, (right - left) * .18);
   const edges: readonly [Point, Point][] = [
     [[left + radius, top], [right - radius, top]],
@@ -76,7 +102,8 @@ function pointedBalloon({ left, top, right, bottom }: BalloonBounds, mouth?: Poi
     [[left, bottom - radius], [left, top + radius]],
   ];
   const [x, y] = mouth ?? [left, top];
-  const distances = [top - y, x - right, y - bottom, left - x];
+  const [aimX, aimY] = sharedTail?.fork ?? tailGuide ?? [x, y];
+  const distances = [top - aimY, aimX - right, aimY - bottom, left - aimX];
   const side = mouth ? distances.indexOf(Math.max(...distances)) : -1;
   const lines = edges.map(([[ax, ay], [bx, by]], index) => {
     const plain = `L ${bx} ${by}`;
@@ -84,9 +111,21 @@ function pointedBalloon({ left, top, right, bottom }: BalloonBounds, mouth?: Poi
     const length = Math.hypot(bx - ax, by - ay);
     if (length < 15) return plain;
     const ux = (bx - ax) / length, uy = (by - ay) / length;
-    const bias = index === 0 || index === 2 ? ux * sideBias : 0;
-    const at = Math.max(7, Math.min(length - 7, (x - ax) * ux + (y - ay) * uy + bias));
+    const bias = !tailGuide && !sharedTail && (index === 0 || index === 2) ? ux * sideBias : 0;
+    const at = Math.max(7, Math.min(length - 7, (aimX - ax) * ux + (aimY - ay) * uy + bias));
     const cx = ax + at * ux, cy = ay + at * uy;
+    if (sharedTail) return `${forkedTailPath([cx, cy], [ux, uy], sharedTail)} ${plain}`;
+    if (tailGuide) {
+      const [guideX, guideY] = tailGuide;
+      const guideReach = Math.hypot(guideX - x, guideY - y);
+      const clearance = guideReach > 0 ? Math.min(5 / guideReach, .25) : 0;
+      const tipX = x + (guideX - x) * clearance, tipY = y + (guideY - y) * clearance;
+      const exitReach = Math.min(105, Math.hypot(guideX - cx, guideY - cy) * .55);
+      const exitX = cx + uy * exitReach, exitY = cy - ux * exitReach;
+      return `L ${cx - ux * 6} ${cy - uy * 6}
+        C ${exitX - ux * 6} ${exitY - uy * 6} ${guideX - ux * 3} ${guideY - uy * 3} ${tipX} ${tipY}
+        C ${guideX + ux * 3} ${guideY + uy * 3} ${exitX + ux * 6} ${exitY + uy * 6} ${cx + ux * 6} ${cy + uy * 6} ${plain}`;
+    }
     const reach = Math.hypot(x - cx, y - cy);
     const tip = Math.min(.92, 145 / reach, (reach - 10) / reach);
     return `L ${cx - ux * 6} ${cy - uy * 6} L ${cx + (x - cx) * tip} ${cy + (y - cy) * tip} L ${cx + ux * 6} ${cy + uy * 6} ${plain}`;
@@ -123,7 +162,16 @@ function placeLettering(panel: HTMLDivElement, copy: HTMLDivElement, path: SVGPa
     left: x + beat.offsetLeft, top: y + beat.offsetTop,
     right: x + beat.offsetLeft + beat.offsetWidth, bottom: y + beat.offsetTop + beat.offsetHeight,
   })) : [{ left: x, top: y, right: x + width, bottom: y + height }];
-  const mouth = print.mouth && [xOffset + print.mouth[0] * imageW, print.mouth[1] * imageH - topCrop] as const;
+  const positionInPanel = ([x, y]: Point): Point => [xOffset + x * imageW, y * imageH - topCrop];
+  const mouth = print.mouth && positionInPanel(print.mouth);
+  const tailGuide = print.tailGuide && positionInPanel(print.tailGuide);
+  const branchInPanel = ({ mouth, bend, approach }: TailBranch): TailBranch => ({
+    mouth: positionInPanel(mouth), bend: positionInPanel(bend), approach: positionInPanel(approach),
+  });
+  const sharedTail = print.sharedTail && {
+    fork: positionInPanel(print.sharedTail.fork),
+    branches: [branchInPanel(print.sharedTail.branches[0]), branchInPanel(print.sharedTail.branches[1])] as const,
+  };
   const distanceToMouth = ({ left, top, right, bottom }: BalloonBounds) => mouth
     ? Math.hypot(Math.max(left - mouth[0], 0, mouth[0] - right), Math.max(top - mouth[1], 0, mouth[1] - bottom))
     : Infinity;
@@ -139,7 +187,9 @@ function placeLettering(panel: HTMLDivElement, copy: HTMLDivElement, path: SVGPa
     const center = (Math.max(first.top, second.top) + Math.min(first.bottom, second.bottom)) / 2;
     link = `M ${first.right - 1} ${center - 5} H ${second.left + 1} V ${center + 5} H ${first.right - 1} Z`;
   }
-  path.setAttribute("d", link + " " + boxes.map(box => pointedBalloon(box, box === tail ? mouth : undefined, sideBias)).join(" "));
+  path.setAttribute("d", link + " " + boxes.map(box => pointedBalloon(
+    box, box === tail ? mouth : undefined, sideBias, tailGuide, box === tail ? sharedTail : undefined,
+  )).join(" "));
 }
 
 export function StoryPanel({ page, portrait, expanded = false, placement, variant, children }: {

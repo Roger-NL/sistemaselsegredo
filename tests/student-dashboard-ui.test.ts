@@ -84,7 +84,10 @@ describe("the main account dashboard", () => {
   it("shows completed First Day in the public and account catalogs", async () => {
     const finalPage = pages.at(-1)!;
     if (!("edition" in finalPage)) throw new Error("Missing final challenge");
-    const save = { pageId: finalPage.id, sequelActivityVersion: 2, counts: { [finalPage.id]: getSequelSteps(finalPage).length } };
+    const save = {
+      pageId: finalPage.id, sequelActivityVersion: 2, partFiveChallengeVersion: 2,
+      counts: { [finalPage.id]: getSequelSteps(finalPage).length },
+    };
     localStorage.setItem("basedspeak:first-day:v1", JSON.stringify(save));
     await act(async () => root.render(createElement(PublicDashboard)));
     expect(host.querySelector(".catalog-feature-completed")).toBeNull();

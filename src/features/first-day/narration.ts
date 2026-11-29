@@ -24,37 +24,11 @@ export const narration = {
   "empty-chair-pt": { text: "Ana lê um gibi. Há uma cadeira livre ao lado dela.", bundled: true },
   "ana-looks-up-pt": { text: "Ana levanta os olhos e afasta a bolsa.", bundled: true },
   "ana-introduces-herself-pt": { text: anaIntroductionCaption, bundled: true },
-  "learner-seat-pt": { text: "Oi! Posso sentar aqui?", bundled: true },
-  "ana-sure-pt": { text: "Claro!", bundled: true },
-  "ana-intro-pt": { text: "Eu sou a Ana.", bundled: true },
   cover: { text: `${coverCopy.title}. ${coverCopy.subtitle.join(" ")} ${coverCopy.start}.` },
-  lunchtime: {
-    text: "It’s lunchtime. You pick up your tray and look for a seat.",
-    translation: "No intervalo, você pega a bandeja e procura um lugar.",
-  },
-  "empty-chair": {
-    text: "Ana is reading a comic. There’s an empty chair next to her.",
-    translation: "Ana lê um gibi. Há uma cadeira livre ao lado dela.",
-  },
-  "ana-looks-up": {
-    text: "Ana looks up and moves her bag.",
-    translation: "Ana levanta os olhos e afasta a bolsa.",
-  },
-  "rafael-sits": { text: "Rafael puts his tray down and sits beside Ana. It’s time to introduce himself.", bundled: true },
   "rafael-sits-pt": { text: "Rafael põe a bandeja na mesa e se senta ao lado de Ana. É hora de se apresentar.", bundled: true },
-  "rafael-intro-pt": { text: "Aliás, eu sou o Rafael.", bundled: true },
-  "ana-introduces-herself": {
-    text: "Ana smiles and introduces herself.",
-    translation: anaIntroductionCaption,
-  },
   "three-requests": { text: `${examplesCopy.title}. ${examplesCopy.description}` },
   "permission-rule": { text: `${permissionRuleCopy.title}. ${permissionRuleCopy.lead} ${permissionRuleCopy.detail}` },
   "door-instruction-pt": { text: "A porta está aberta. Antes de fechá-la, peça permissão à Ana." },
-  "door-answer-pt": { text: "Posso fechar a porta?" },
-  "ana-door-reply-pt": { text: "Claro! Está barulhento lá fora.", bundled: true },
-  "comic-open": { text: "The comic is still open. A picture catches your eye." },
-  "leo-arrives": { text: "Leo walks over. Ana hands him the comic." },
-  "bell-rings": { text: "The bell rings. It’s time for class." },
 } as const;
 
 export type NarrationClip = keyof typeof narration;
@@ -83,8 +57,8 @@ export const wordVoices = {
 export type FirstDayWord = keyof typeof wordVoices;
 type WordClip = (typeof wordVoices)[FirstDayWord];
 export type FirstDayVoiceClip = NarrationClip | DialogueClip | WordClip
-  | "tutorial-lookup" | "tutorial-place" | "tutorial-switch" | "tutorial-arrival"
-  | "tutorial-door-en" | "tutorial-door-pt" | "tutorial-yes" | "tutorial-there";
+  | "tutorial-lookup" | "tutorial-place"
+  | "tutorial-door-en" | "tutorial-yes" | "tutorial-there";
 
 export function firstDayVoiceRate(clip: FirstDayVoiceClip) {
   if (clip.startsWith("word-") || clip === "tutorial-yes" || clip === "tutorial-there") return 0.85;
@@ -102,16 +76,3 @@ export function firstDayVoiceUrl(clip: FirstDayVoiceClip) {
 export const arrivalNarration = ["lunchtime-pt", "empty-chair-pt"] as const;
 export const coverNarration = ["cover"] as const;
 export const seatedNarration = ["rafael-sits-pt"] as const;
-
-export const portugueseDialogue: Partial<Record<DialogueClip, NarrationClip>> = {
-  "learner-seat": "learner-seat-pt",
-  "ana-sure": "ana-sure-pt",
-  "rafael-intro": "rafael-intro-pt",
-  "ana-intro": "ana-intro-pt",
-  "challenge-door": "door-answer-pt",
-  "ana-door-reply": "ana-door-reply-pt",
-};
-
-export function spokenDialogue(clip: DialogueClip, englishVoice: boolean): FirstDayVoiceClip {
-  return englishVoice ? clip : portugueseDialogue[clip] ?? clip;
-}

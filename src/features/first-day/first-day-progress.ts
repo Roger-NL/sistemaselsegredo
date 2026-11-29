@@ -38,8 +38,13 @@ function legacySequelStepCount(page: SequelPage) {
 
 const storageKey = "basedspeak:first-day:v1";
 export const firstDayReviewHref = "/first-day?rever=1";
-const partTwoRequestVersion = 3;
+const partTwoRequestVersion = 4;
 const partFourRequestVersion = 1;
+const partFiveChallengeVersion = 2;
+const partFiveStoryVersion = 1;
+const revisedPartFiveStories = new Set([
+  "see-you-tomorrow-v2-meeting", "see-you-tomorrow-v2-thanks", "see-you-tomorrow-v2-bell",
+]);
 const sequelActivityVersion = 2;
 const initialProgress: FirstDayProgress = {
   position: 0, tutorialSeen: false, counts: {}, attempts: {}, sound: true, readingLanguage: "en",
@@ -68,27 +73,33 @@ function readProgress(): FirstDayProgress {
     const frames: Record<string, number> = {};
     const legacySequel = saved.sequelActivityVersion !== 1 && saved.sequelActivityVersion !== sequelActivityVersion;
     const legacyPhrases = saved.sequelActivityVersion !== sequelActivityVersion;
+    const finalChallengeVersion = saved.partFiveChallengeVersion;
 
     for (const page of pages) {
       if ("edition" in page) {
         const steps = getSequelSteps(page);
+        const count = savedCounts[page.id];
+        if (page.id === "see-you-tomorrow-v2-challenge" && finalChallengeVersion !== partFiveChallengeVersion) {
+          // Unversioned answers use different exercises. Version 1 also wrote migrated completions as five answers.
+          if (finalChallengeVersion !== 1 || (count !== undefined && !isIntegerBetween(count, 0, steps.length - 1))) continue;
+        }
         const panels = page.kind === "História" ? page.panels : page.kind === "Desafio" ? page.closing : undefined;
         const frame = savedFrames[page.id];
         if (panels && isIntegerBetween(frame, 0, panels.length - 1)) frames[page.id] = frame;
         // The previous edition's existing exercises are still the first steps.
         // A save from that edition cannot include the newly interactive lines.
         const savedStepLimit = legacySequel ? legacySequelStepCount(page) : steps.length;
-        const count = savedCounts[page.id];
         if (isIntegerBetween(count, 1, savedStepLimit)) counts[page.id] = count;
         if (page.id === "borrow-comic-v2-challenge" && saved.partFourRequestVersion !== partFourRequestVersion) continue;
+        if (saved.partFiveStoryVersion !== partFiveStoryVersion && revisedPartFiveStories.has(page.id)) continue;
         const completed = counts[page.id] ?? 0;
         const exercise = completed < savedStepLimit ? steps[completed]?.exercise : undefined;
         const { language, placed } = readObject(savedAttempts[page.id]);
-        if (exercise?.mode === "assemble" && (language === "en" || language === "pt-BR")) {
-          const lang = language === "en" ? "en" : "pt";
-          const bank = sequelWordBank(exercise.bank[lang], exercise.solution[lang]);
-          const maxLength = legacyPhrases ? exercise.solution[lang].length : bank.order.length;
-          const maxIndex = (legacyPhrases ? exercise.bank[lang].length : bank.words.length) - 1;
+        // Portuguese pieces use a different bank. Completed steps are kept above.
+        if (exercise?.mode === "assemble" && language === "en") {
+          const bank = sequelWordBank(exercise.bank.en, exercise.solution.en);
+          const maxLength = legacyPhrases ? exercise.solution.en.length : bank.order.length;
+          const maxIndex = (legacyPhrases ? exercise.bank.en.length : bank.words.length) - 1;
           if (Array.isArray(placed) && placed.length > 0 && placed.length <= maxLength
             && placed.every(index => isIntegerBetween(index, 0, maxIndex))
             && new Set(placed).size === placed.length) {
@@ -103,14 +114,23 @@ function readProgress(): FirstDayProgress {
       }
       if (page.kind === "Desafio") {
         let attempt = readObject(savedAttempts[page.id]);
-        if (page.part === 2 && page.partialRequest && saved.partTwoRequestVersion !== partTwoRequestVersion) {
-          // Old banks used different words or indexes. Keep completed challenges and discard unfinished attempts.
-          const words = attempt.placed;
-          const wasPartialRequest = saved.partTwoRequestVersion === 2;
-          const oldSolution = wasPartialRequest ? [2, 0] : [2, 0, 3];
-          const completed = attempt.round === (wasPartialRequest ? 0 : 1) && attempt.result === "correct"
-            && Array.isArray(words) && words.length === oldSolution.length && oldSolution.every((word, slot) => words[slot] === word);
-          attempt = completed ? { round: 0, placed: page.rounds[0].solution, result: "correct" } : {};
+        if (page.part === 2 && page.rounds.length === 2) {
+          const version = saved.partTwoRequestVersion;
+          if (version !== partTwoRequestVersion) {
+            // Earlier editions asked a different question, so only carry over completed challenges.
+            const oldSolution = version === 3 ? [0, 1]
+              : version === 2 ? [2, 0]
+              : version === 1 || version === undefined ? [2, 0, 3]
+              : undefined;
+            const oldRound = version === 2 || version === 3 ? 0 : 1;
+            const words = attempt.placed;
+            if (!oldSolution || attempt.round !== oldRound || attempt.result !== "correct"
+              || !Array.isArray(words) || words.length !== oldSolution.length
+              || !oldSolution.every((word, slot) => words[slot] === word)) continue;
+            attempt = { round: 1, placed: page.rounds[1].solution, result: "correct" };
+          } else if (attempt.round !== 0 && attempt.round !== 1) {
+            continue;
+          }
         }
         const round = page.part !== 1 && page.rounds.length === 2 && attempt.round === 1 ? 1 : 0;
         const task = page.part === 1 ? undefined : page.rounds[round];
@@ -137,7 +157,9 @@ function readProgress(): FirstDayProgress {
     const legacyPart = typeof saved.pageId === "string"
       ? /^meet-leo-\d+$/.test(saved.pageId) ? 3 : /^see-you-\d+$/.test(saved.pageId) ? 4 : undefined
       : undefined;
-    const position = pages.findIndex(page => legacyPart ? page.part === legacyPart : page.id === saved.pageId) + 1;
+    const bookmark = saved.pageId === "see-you-tomorrow-v2-thanks" && savedFrames[saved.pageId] === 1
+      ? "see-you-tomorrow-v2-invite" : saved.pageId;
+    const position = pages.findIndex(page => legacyPart ? page.part === legacyPart : page.id === bookmark) + 1;
     const readingLanguage = saved.readingLanguage === "pt-BR" ? "pt-BR" : initialProgress.readingLanguage;
     // Older saves recorded the lesson but not the prologue.
     const tutorialSeen = typeof saved.tutorialSeen === "boolean" ? saved.tutorialSeen
@@ -145,15 +167,20 @@ function readProgress(): FirstDayProgress {
     const opening = chapterOpeningAt(position);
     const savedOpening = legacyPart ?? saved.chapterOpening ?? (saved.partTwoOpening === true ? 2 : undefined);
     const finalPage = pages.at(-1);
-    const finishedAtEnd = position === pages.length && saved.lessonFinished === true;
-    const demoCompleted = finalPage && "edition" in finalPage && counts[finalPage.id] === getSequelSteps(finalPage).length
-      && (saved.demoCompleted === true || finishedAtEnd);
+    const ended = position === pages.length && saved.lessonFinished === true;
+    const finishedAtEnd = ended && finalPage && "edition" in finalPage
+      && counts[finalPage.id] === getSequelSteps(finalPage).length;
+    const oldCount = finalPage && savedCounts[finalPage.id];
+    const oldVersion = saved.sequelActivityVersion;
+    const legacyFinished = ended && finalChallengeVersion === undefined
+      && ((oldVersion === undefined && oldCount === 3) || ((oldVersion === 1 || oldVersion === 2) && oldCount === 4));
+    const demoCompleted = saved.demoCompleted === true || finishedAtEnd || legacyFinished;
     return {
       position, tutorialSeen, counts, attempts, sound: saved.sound !== false, readingLanguage,
       ...(Object.keys(frames).length > 0 && { frames }),
       ...(opening !== undefined && opening === savedOpening && { chapterOpening: opening }),
       ...(demoCompleted && { demoCompleted: true as const }),
-      ...(demoCompleted && finishedAtEnd && { lessonFinished: true as const }),
+      ...(finishedAtEnd && { lessonFinished: true as const }),
     };
   } catch {
     return initialProgress;
@@ -206,7 +233,10 @@ export function createFirstDayProgressStore() {
       const { position, ...answers } = next;
       const pageId = position === 0 ? null : pages[position - 1]?.id;
       try {
-        window.localStorage.setItem(storageKey, JSON.stringify({ ...answers, pageId, partTwoRequestVersion, partFourRequestVersion, sequelActivityVersion }));
+        window.localStorage.setItem(storageKey, JSON.stringify({
+          ...answers, pageId, partTwoRequestVersion, partFourRequestVersion, partFiveChallengeVersion,
+          partFiveStoryVersion, sequelActivityVersion,
+        }));
       } catch {
         // Keep the lesson usable if storage is disabled or full.
       }

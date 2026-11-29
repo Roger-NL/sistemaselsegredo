@@ -13,22 +13,31 @@ const exerciseProgress = {
 
 afterEach(() => localStorage.removeItem(storageKey));
 
-it("migrates a placed phrase into its individual words in the current final challenge round", () => {
-  const finalPage = pages.at(-1)!;
-  if (!("edition" in finalPage)) throw new Error("Final sequel challenge is missing");
-  const { bank, solution } = getSequelSteps(finalPage)[2].exercise;
-  const wordBank = sequelWordBank(bank.pt, solution.pt);
+it("migrates a placed greeting into its individual words", () => {
+  const page = pages.find(candidate => candidate.id === "meet-leo-v2-greetings");
+  if (!page || !("edition" in page)) throw new Error("The greeting page is missing");
+  const { bank, solution } = getSequelSteps(page)[0].exercise;
+  const wordBank = sequelWordBank(bank.en, solution.en);
   localStorage.setItem(storageKey, JSON.stringify({
-    pageId: finalPage.id,
-    counts: { [finalPage.id]: 2 },
+    pageId: page.id,
     sequelActivityVersion: 1,
-    attempts: { [finalPage.id]: { placed: [1], language: "pt-BR" } },
+    attempts: { [page.id]: { placed: [1], language: "en" } },
   }));
   expect(createFirstDayProgressStore().getSnapshot()).toMatchObject({
-    counts: { [finalPage.id]: 2 },
-    attempts: { [finalPage.id]: { placed: wordBank.groups[1], language: "pt-BR" } },
+    attempts: { [page.id]: { placed: wordBank.groups[1], language: "en" } },
   });
-  expect(wordBank.groups[1].map(index => wordBank.words[index])).toEqual(["Valeu,", "pessoal!"]);
+  expect(wordBank.groups[1].map(index => wordBank.words[index])).toEqual(["Hello,", "Leo!"]);
+});
+
+it("retains completed steps when an unfinished exercise used Portuguese pieces", () => {
+  const pageId = pages.at(-1)!.id;
+  localStorage.setItem(storageKey, JSON.stringify({
+    pageId, sequelActivityVersion: 2, partFiveChallengeVersion: 2, counts: { [pageId]: 2 },
+    attempts: { [pageId]: { placed: [1], language: "pt-BR" } },
+  }));
+  const { counts, attempts } = createFirstDayProgressStore().getSnapshot();
+  expect(counts[pageId]).toBe(2);
+  expect(attempts[pageId]).toBeUndefined();
 });
 
 it("drops the old Part 4 word indexes and retains completion and other answers", () => {
@@ -104,15 +113,15 @@ it("offers the prologue to an older cover-only save with just audio preferences"
   expect(createFirstDayProgressStore().getSnapshot()).toMatchObject({ sound: false, tutorialSeen: false });
 });
 
-it("retains a partly filled request and resets Part 2 independently", () => {
+it("retains a partly filled location question and resets Part 2 independently", () => {
   const store = savedReading("the-comic-5");
   store.update(previous => ({
     ...previous,
     counts: { ...previous.counts, "the-comic-1": 4 },
-    attempts: { ...previous.attempts, "the-comic-5": { round: 0, placed: [0] } },
+    attempts: { ...previous.attempts, "the-comic-5": { round: 0, placed: [2] } },
   }));
   const resumed = createFirstDayProgressStore();
-  expect(resumed.getSnapshot().attempts["the-comic-5"]).toMatchObject({ round: 0, placed: [0] });
+  expect(resumed.getSnapshot().attempts["the-comic-5"]).toMatchObject({ round: 0, placed: [2] });
   expect(resumed.getSnapshot().counts["the-comic-1"]).toBe(4);
   resumed.update(previous => resetFirstDayProgress(previous, 2));
   expect(createFirstDayProgressStore().getSnapshot()).toMatchObject({
@@ -122,32 +131,53 @@ it("retains a partly filled request and resets Part 2 independently", () => {
   expect(resumed.getSnapshot().counts["the-comic-1"]).toBeUndefined();
 });
 
-it("checks a resumed request against the solution for its own word bank", () => {
-  const store = savedReading("the-comic-5");
-  store.update(previous => ({ ...previous, attempts: {
-    "the-comic-5": { round: 0, placed: [0, 1], result: "correct" },
-  } }));
-  expect(createFirstDayProgressStore().getSnapshot().attempts["the-comic-5"].result).toBe("correct");
-  store.update(previous => ({ ...previous, attempts: {
-    "the-comic-5": { round: 0, placed: [1, 0], result: "correct" },
-  } }));
-  expect(createFirstDayProgressStore().getSnapshot().attempts["the-comic-5"].result).toBe("incorrect");
+it.each([
+  [{ round: 0, placed: [2, 3, 0, 1], result: "correct" }, "correct"],
+  [{ round: 0, placed: [0, 1, 2, 3], result: "correct" }, "incorrect"],
+  [{ round: 1, placed: [] }, undefined],
+  [{ round: 1, placed: [1], result: "correct" }, "correct"],
+  [{ round: 1, placed: [0], result: "correct" }, "incorrect"],
+] as const)("checks the saved Part 2 round %j against its own bank", (attempt, result) => {
+  localStorage.setItem(storageKey, JSON.stringify({
+    pageId: "the-comic-5", partTwoRequestVersion: 4,
+    attempts: { "the-comic-5": attempt },
+  }));
+  expect(createFirstDayProgressStore().getSnapshot().attempts["the-comic-5"]).toEqual({
+    round: attempt.round, placed: attempt.placed, result, translated: false,
+  });
+});
+
+it("discards invalid Part 2 word indexes and resumes the choice without a result", () => {
+  localStorage.setItem(storageKey, JSON.stringify({
+    pageId: "the-comic-5", partTwoRequestVersion: 4,
+    attempts: { "the-comic-5": { round: 1, placed: [3], result: "correct" } },
+  }));
+  expect(createFirstDayProgressStore().getSnapshot().attempts["the-comic-5"]).toEqual({
+    round: 1, placed: [], result: undefined, translated: false,
+  });
 });
 
 it.each([
   [undefined, { round: 1, placed: [2, 0, 3], result: "correct" }, true],
   [undefined, { round: 1, placed: [] }, false],
+  [1, { round: 1, placed: [2, 0, 3], result: "correct" }, true],
   [2, { round: 0, placed: [2, 0], result: "correct" }, true],
   [2, { round: 0, placed: [0, 2], result: "incorrect" }, false],
+  [3, { round: 0, placed: [0, 1], result: "correct" }, true],
+  [3, { round: 0, placed: [0] }, false],
+  [3, { round: 0, placed: [1, 0], result: "correct" }, false],
+  ["3", { round: 1, placed: [2, 0, 3], result: "correct" }, false],
 ] as const)("migrates Part 2 progress from version %s with attempt %j", (partTwoRequestVersion, before, complete) => {
   localStorage.setItem(storageKey, JSON.stringify({
-    pageId: "the-comic-5",
-    partTwoRequestVersion,
+    pageId: "meet-leo-v2-greetings", partTwoRequestVersion, sequelActivityVersion: 2,
+    counts: { "meet-leo-v2-greetings": 1 },
     attempts: { ...exerciseProgress.attempts, "the-comic-5": before },
   }));
-  const { attempts } = createFirstDayProgressStore().getSnapshot();
+  const { position, counts, attempts } = createFirstDayProgressStore().getSnapshot();
+  expect(pages[position - 1].id).toBe("meet-leo-v2-greetings");
+  expect(counts["meet-leo-v2-greetings"]).toBe(1);
   expect(attempts["the-comic-5"]).toEqual(complete
-    ? { round: 0, placed: [0, 1], result: "correct", translated: false } : undefined);
+    ? { round: 1, placed: [1], result: "correct", translated: false } : undefined);
   expect(attempts["close-the-door"]).toMatchObject(exerciseProgress.attempts["close-the-door"]);
 });
 
@@ -203,7 +233,7 @@ it.each([["meet-leo-3", 3], ["see-you-5", 4]] as const)(
     expect(snapshot.counts).toEqual({ ...exerciseProgress.counts, "the-comic-1": 4 });
     expect(snapshot.attempts).toEqual({
       ...exerciseProgress.attempts,
-      "the-comic-5": { round: 0, placed: [0, 1], result: "correct", translated: false },
+      "the-comic-5": { round: 1, placed: [1], result: "correct", translated: false },
     });
   },
 );
@@ -228,57 +258,175 @@ it("restores the completed introduction interaction and lets Part 3 reset it ind
   expect(createFirstDayProgressStore().getSnapshot().counts).toEqual(exerciseProgress.counts);
 });
 
-it("keeps completed sequel exercises while opening a previously finished lesson at the new reply", () => {
+it("discards old word placements only from the three revised Part 5 story pages", () => {
+  const pageId = "see-you-tomorrow-v2-meeting";
   const finalPage = finalChallenge();
+  const savedAttempt = { language: "en", placed: [0] };
+  const counts = { ...exerciseProgress.counts, [pageId]: 1, [finalPage.id]: 2 };
+  const frames = { [pageId]: 1, "see-you-tomorrow-v2-thanks": 0, "see-you-tomorrow-v2-bell": 0 };
+  const unaffected = { ...exerciseProgress.attempts, "meet-leo-v2-greetings": savedAttempt, [finalPage.id]: savedAttempt };
   localStorage.setItem(storageKey, JSON.stringify({
-    ...exerciseProgress,
-    pageId: finalPage.id,
-    lessonFinished: true,
-    counts: {
-      ...exerciseProgress.counts,
-      "meet-leo-v2-greetings": 1,
-      "borrow-comic-v2-request": 1,
-      [finalPage.id]: 3,
+    pageId, sequelActivityVersion: 2, partFiveChallengeVersion: 2, counts, frames, demoCompleted: true,
+    attempts: {
+      ...unaffected, [pageId]: savedAttempt,
+      "see-you-tomorrow-v2-thanks": savedAttempt, "see-you-tomorrow-v2-bell": savedAttempt,
     },
   }));
   const snapshot = createFirstDayProgressStore().getSnapshot();
   expect(snapshot).toMatchObject({
-    position: pages.length,
-    counts: {
-      ...exerciseProgress.counts,
-      "meet-leo-v2-greetings": 1,
-      "borrow-comic-v2-request": 1,
-      [finalPage.id]: 3,
-    },
-    attempts: exerciseProgress.attempts,
+    position: pages.findIndex(page => page.id === pageId) + 1, counts, frames, demoCompleted: true,
   });
+  expect(snapshot.attempts).toEqual(unaffected);
+});
+
+it("resumes new word placements on all three revised Part 5 story pages", () => {
+  const pageId = "see-you-tomorrow-v2-meeting";
+  const store = savedReading(pageId);
+  const currentAttempt = { language: "en", placed: [0] } as const;
+  store.update(previous => ({
+    ...previous, counts: { ...previous.counts, [pageId]: 1 },
+    attempts: {
+      [pageId]: currentAttempt,
+      "see-you-tomorrow-v2-thanks": currentAttempt, "see-you-tomorrow-v2-bell": currentAttempt,
+    },
+  }));
+  expect(JSON.parse(localStorage.getItem(storageKey)!)).toMatchObject({ partFiveStoryVersion: 1 });
+  expect(createFirstDayProgressStore().getSnapshot()).toMatchObject(store.getSnapshot());
+});
+
+it.each([[0, "see-you-tomorrow-v2-thanks"], [1, "see-you-tomorrow-v2-invite"]] as const)(
+  "restores frame %s of the old thank-you scene on page %s",
+  (frame, expectedPageId) => {
+    const thanks = "see-you-tomorrow-v2-thanks";
+    const counts = { ...exerciseProgress.counts, [thanks]: 1 };
+    localStorage.setItem(storageKey, JSON.stringify({
+      pageId: thanks, sequelActivityVersion: 2, partFiveStoryVersion: 1,
+      counts, frames: { "see-you-tomorrow-v2-meeting": 1, [thanks]: frame },
+    }));
+    const store = createFirstDayProgressStore();
+    const snapshot = store.getSnapshot();
+    expect(pages[snapshot.position - 1]?.id).toBe(expectedPageId);
+    expect(snapshot.counts).toEqual(counts);
+    expect(snapshot.frames?.[expectedPageId] ?? 0).toBe(0);
+    expect(snapshot.frames?.[thanks]).toBe(frame === 0 ? 0 : undefined);
+    expect(snapshot.frames?.["see-you-tomorrow-v2-meeting"]).toBe(1);
+    store.update(previous => previous);
+    expect(JSON.parse(localStorage.getItem(storageKey)!)).toMatchObject({ pageId: expectedPageId });
+  },
+);
+
+it.each([[undefined, 3], [1, 4], [2, 4]] as const)(
+  "preserves the demo badge from sequel version %s with %s steps and reopens the final challenge",
+  (sequelActivityVersion, steps) => {
+    const finalPage = finalChallenge();
+    localStorage.setItem(storageKey, JSON.stringify({
+      ...exerciseProgress, pageId: finalPage.id, sequelActivityVersion, lessonFinished: true,
+      counts: { ...exerciseProgress.counts, "meet-leo-v2-greetings": 1, [finalPage.id]: steps },
+      frames: { "meet-leo-v2-greetings": 1, [finalPage.id]: 2 },
+      attempts: { ...exerciseProgress.attempts, [finalPage.id]: { language: "en", placed: [1] } },
+    }));
+    const store = createFirstDayProgressStore();
+    const snapshot = store.getSnapshot();
+    expect(snapshot).toMatchObject({
+      position: pages.length,
+      demoCompleted: true,
+      frames: { "meet-leo-v2-greetings": 1 },
+    });
+    expect(snapshot.counts).toEqual({ ...exerciseProgress.counts, "meet-leo-v2-greetings": 1 });
+    expect(snapshot.frames?.[finalPage.id]).toBeUndefined();
+    expect(snapshot.attempts).toEqual(exerciseProgress.attempts);
+    expect(snapshot.lessonFinished).toBeUndefined();
+
+    store.update(previous => ({ ...previous, counts: { ...previous.counts, [finalPage.id]: 1 } }));
+    const resumed = createFirstDayProgressStore();
+    expect(resumed.getSnapshot()).toMatchObject({ demoCompleted: true, counts: { [finalPage.id]: 1 } });
+    expect(resumed.getSnapshot().lessonFinished).toBeUndefined();
+    resumed.update(previous => resetFirstDayProgress(previous, 5));
+    expect(createFirstDayProgressStore().getSnapshot().demoCompleted).toBeUndefined();
+  },
+);
+
+it.each([[undefined, 3, false], [2, 3, true], [2, 4, false], [2, 5, true], ["2", 4, true]] as const)(
+  "restarts an unfinished or invalid final challenge from sequel version %s with %s steps",
+  (sequelActivityVersion, steps, lessonFinished) => {
+    const finalPage = finalChallenge();
+    localStorage.setItem(storageKey, JSON.stringify({
+      ...exerciseProgress, pageId: finalPage.id, sequelActivityVersion, lessonFinished,
+      counts: { ...exerciseProgress.counts, "borrow-comic-v2-request": 1, [finalPage.id]: steps },
+      frames: { "meet-leo-v2-greetings": 1, [finalPage.id]: 1 },
+      attempts: { ...exerciseProgress.attempts, [finalPage.id]: { language: "en", placed: [1] } },
+    }));
+    const snapshot = createFirstDayProgressStore().getSnapshot();
+    expect(snapshot).toMatchObject({ position: pages.length, frames: { "meet-leo-v2-greetings": 1 } });
+    expect(snapshot.counts).toEqual({ ...exerciseProgress.counts, "borrow-comic-v2-request": 1 });
+    expect(snapshot.attempts).toEqual(exerciseProgress.attempts);
+    expect(snapshot.frames?.[finalPage.id]).toBeUndefined();
+    expect(snapshot.lessonFinished).toBeUndefined();
+    expect(snapshot.demoCompleted).toBeUndefined();
+  },
+);
+
+it("keeps a legacy demo badge after a reader returned to the start of the lesson", () => {
+  const finalPage = finalChallenge();
+  localStorage.setItem(storageKey, JSON.stringify({
+    pageId: pages[0].id, demoCompleted: true, counts: { [finalPage.id]: 3 },
+  }));
+  const snapshot = createFirstDayProgressStore().getSnapshot();
+  expect(snapshot).toMatchObject({ position: 1, demoCompleted: true });
+  expect(snapshot.counts[finalPage.id]).toBeUndefined();
   expect(snapshot.lessonFinished).toBeUndefined();
 });
 
-it("resumes the new shared goodbye assembly after a reload", () => {
+it.each([0, 1, 2, 3, 4])("retains %s current answers from version 1 of the final challenge", count => {
+  const { id: pageId } = finalChallenge();
+  localStorage.setItem(storageKey, JSON.stringify({
+    pageId, sequelActivityVersion: 2, partFiveChallengeVersion: 1, counts: { [pageId]: count },
+    attempts: { [pageId]: { language: "en", placed: [1] } },
+  }));
+  const snapshot = createFirstDayProgressStore().getSnapshot();
+  expect(snapshot.counts[pageId] ?? 0).toBe(count);
+  expect(snapshot.attempts[pageId]).toEqual(count === 2 ? { language: "en", placed: [1] } : undefined);
+  expect(snapshot.lessonFinished).toBeUndefined();
+});
+
+it.each([false, true])("restarts five ambiguous version 1 answers (explicit demo badge: %s)", demoCompleted => {
+  const { id: pageId } = finalChallenge();
+  localStorage.setItem(storageKey, JSON.stringify({
+    pageId, sequelActivityVersion: 2, partFiveChallengeVersion: 1, counts: { [pageId]: 5 },
+    lessonFinished: true, demoCompleted,
+  }));
+  const snapshot = createFirstDayProgressStore().getSnapshot();
+  expect(snapshot.counts[pageId]).toBeUndefined();
+  expect(snapshot.lessonFinished).toBeUndefined();
+  expect(snapshot.demoCompleted).toBe(demoCompleted || undefined);
+});
+
+it("resumes the new final challenge assembly after a reload", () => {
   const finalPage = finalChallenge();
   const store = savedReading(finalPage.id);
   store.update(previous => ({
     ...previous,
-    counts: { ...previous.counts, [finalPage.id]: 3 },
-    attempts: { ...previous.attempts, [finalPage.id]: { language: "pt-BR", placed: [1] } },
-    frames: { "meet-leo-v2-greetings": 1, [finalPage.id]: 1 },
+    counts: { ...previous.counts, [finalPage.id]: 2 },
+    attempts: { ...previous.attempts, [finalPage.id]: { language: "en", placed: [1] } },
+    frames: { "meet-leo-v2-greetings": 1, "see-you-tomorrow-v2-wave": 0 },
   }));
+  expect(JSON.parse(localStorage.getItem(storageKey)!)).toMatchObject({ partFiveChallengeVersion: 2 });
   const resumed = createFirstDayProgressStore();
   expect(resumed.getSnapshot()).toMatchObject({
-    counts: { [finalPage.id]: 3 },
-    attempts: { [finalPage.id]: { language: "pt-BR", placed: [1] } },
-    frames: { "meet-leo-v2-greetings": 1, [finalPage.id]: 1 },
+    counts: { [finalPage.id]: 2 },
+    attempts: { [finalPage.id]: { language: "en", placed: [1] } },
+    frames: { "meet-leo-v2-greetings": 1, "see-you-tomorrow-v2-wave": 0 },
   });
   resumed.update(previous => resetFirstDayProgress(previous, 5));
   expect(createFirstDayProgressStore().getSnapshot().frames).toEqual({ "meet-leo-v2-greetings": 1 });
 });
 
-it("discards out of bounds panel cursors and restores the last illustration", () => {
+it("drops stale final challenge and invalid panel cursors, retaining valid story cursors", () => {
   const finalPage = finalChallenge();
   const store = savedReading(finalPage.id);
   store.update(previous => ({
     ...previous,
+    lessonFinished: true,
     counts: { ...previous.counts, [finalPage.id]: getSequelSteps(finalPage).length },
     frames: {
       "meet-leo-v2-arrival": 1,
@@ -287,8 +435,11 @@ it("discards out of bounds panel cursors and restores the last illustration", ()
       [finalPage.id]: 2,
     },
   }));
-  expect(createFirstDayProgressStore().getSnapshot().frames).toEqual({
-    "meet-leo-v2-arrival": 1, [finalPage.id]: 2,
+  const snapshot = createFirstDayProgressStore().getSnapshot();
+  expect(snapshot.frames).toEqual({ "meet-leo-v2-arrival": 1 });
+  expect(snapshot).toMatchObject({
+    position: pages.length, lessonFinished: true, demoCompleted: true,
+    counts: { [finalPage.id]: getSequelSteps(finalPage).length },
   });
 });
 
@@ -323,9 +474,9 @@ it("remembers a completed demo after reopening the beginning to review it", () =
   expect(resetFirstDayProgress(reviewed, "all").demoCompleted).toBeUndefined();
 });
 
-it.each([1, 2, 3])("restores %s completed steps without finishing the final challenge", count => {
+it.each([1, 2, 3, 4])("restores %s completed steps without finishing the final challenge", count => {
   const finalPage = finalChallenge();
-  expect(getSequelSteps(finalPage)).toHaveLength(4);
+  expect(getSequelSteps(finalPage)).toHaveLength(5);
   const store = savedReading(finalPage.id);
   store.update(previous => ({ ...previous, lessonFinished: true, counts: {
     ...previous.counts, [finalPage.id]: count,

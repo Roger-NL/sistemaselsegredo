@@ -76,6 +76,12 @@
 }
 
 .fd1-study-line { grid-column: 1; grid-row: 1; }
+.fd1-study-focus {
+  padding-inline: .12em;
+  border-radius: 3px;
+  color: inherit;
+  background: var(--study-verb);
+}
 .fd1-strip .fd1-study-line {
   font: 400 clamp(25px, 2.75vw, 48px)/1.06 var(--comic-display);
 }
@@ -164,6 +170,7 @@
   width: min(100%, 46rem);
   justify-self: center;
 }
+.fd1-rule-formula[data-vocabulary] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 .fd1-rule-piece {
   display: flex;
@@ -198,6 +205,11 @@
   aspect-ratio: 16 / 9;
   max-block-size: max(144px, 41dvh);
   object-position: center 38%;
+}
+.fd[data-first-day-page="borrow-comic-v2-explanation"] .fd1-rule-examples .fd1-study-art img,
+.fd1-rule:has(> .fd1-rule-formula[data-vocabulary]) .fd1-rule-examples .fd1-study-art img {
+  aspect-ratio: 4 / 3;
+  max-block-size: none;
 }
 .fd1-rule-examples .fd1-study-panel { background: #fffaed; }
 .fd1-rule-examples .fd1-study-caption {
@@ -242,6 +254,7 @@
   font: 500 clamp(13px, 1.2vw, 18px)/1.29 var(--comic-body);
   text-wrap: pretty;
 }
+.fd1-study-caption > .fd1-rule-note { grid-column: 1; margin: 3px 0 0; }
 
 @media (max-width: 959px) and (orientation: portrait) {
   .fd[data-fd-edition] .fd1-heading > .fd1-caption-paper:not(.fd1-rule-intro) > p {
