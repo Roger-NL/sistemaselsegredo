@@ -1,22 +1,41 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { firstDayVoiceRate, firstDayVoiceUrl } from "./narration";
 import type { FirstDayVoiceClip } from "./narration";
 import { createReadAlong } from "./ReadAlongText";
-
 import { takeCoverAudio } from "./cover-entry";
-import { createFirstDayProgressStore } from "./first-day-progress";
+import { voiceDurations } from "./first-day-voice-durations";
+
+const scenePause = 1_200;
+
+export type FirstDayAudioGate = "playing" | "resume" | null;
+
+type Playback = {
+  clips: FirstDayVoiceClip[];
+  waitForSpeech: boolean;
+  scene: boolean;
+  pauseMs: number;
+  index: number;
+  gapStart?: number;
+  retry?: () => void;
+};
+
+function clipLength(clip: FirstDayVoiceClip) {
+  return (voiceDurations[clip] ?? 0) / firstDayVoiceRate(clip) * 1000;
+}
 
 export function useFirstDayNarration() {
   const audio = useRef<HTMLAudioElement | null>(null);
-  const generation = useRef(0);
+  const playback = useRef<Playback | null>(null);
+  const timer = useRef<number | undefined>(undefined);
   const [readAlong] = useState(createReadAlong);
   const stopFollowing = useRef<(() => void) | undefined>(undefined);
   const [playing, setPlaying] = useState<FirstDayVoiceClip | null>(null);
+  const [gate, setGate] = useState<FirstDayAudioGate>(null);
 
-  function stop() {
-    generation.current += 1;
+  function clearPlayer() {
+    window.clearTimeout(timer.current);
     stopFollowing.current?.();
     stopFollowing.current = undefined;
     if (audio.current) {
@@ -24,86 +43,122 @@ export function useFirstDayNarration() {
       audio.current.onerror = null;
       audio.current.pause();
     }
+  }
+
+  function stop() {
+    playback.current = null;
+    clearPlayer();
     setPlaying(null);
+    setGate(null);
+  }
+
+  function pause() {
+    const current = playback.current;
+    if (!current?.waitForSpeech) return stop();
+    clearPlayer();
+    setPlaying(null);
+    setGate("resume");
+  }
+
+  function resume() {
+    playback.current?.retry?.();
+  }
+
+  function start(clips: readonly FirstDayVoiceClip[], pauseMs: number, waitForSpeech: boolean,
+    scene: boolean, adoptCover = false) {
+    const existingCover = adoptCover ? takeCoverAudio() : null;
+    stop();
+    if (!clips.length || (document.hidden && !waitForSpeech)) { existingCover?.pause(); return; }
+    const player = existingCover ?? audio.current ?? new Audio();
+    audio.current = player;
+    player.preservesPitch = true;
+    const current: Playback = { clips: [...clips], index: 0, pauseMs, waitForSpeech, scene };
+    playback.current = current;
+
+    function next(index: number, adopted = false) {
+      if (playback.current !== current) return;
+      const clip = current.clips[index];
+      if (!clip) { stop(); return; }
+      current.retry = () => next(index);
+      if (document.hidden) { pause(); return; }
+      current.index = index;
+      current.gapStart = undefined;
+      const rate = firstDayVoiceRate(clip);
+      if (!adopted) {
+        player.defaultPlaybackRate = rate;
+        player.src = firstDayVoiceUrl(clip);
+        player.playbackRate = rate;
+      }
+      stopFollowing.current?.();
+      stopFollowing.current = readAlong.follow(player, clip);
+      const ended = () => {
+        if (playback.current !== current) return;
+        if (index + 1 === current.clips.length) { stop(); return; }
+        if (!pauseMs) { next(index + 1); return; }
+        current.gapStart = performance.now();
+        current.retry = () => next(index + 1);
+        timer.current = window.setTimeout(() => next(index + 1), pauseMs);
+      };
+      player.onended = ended;
+      player.onerror = () => { if (playback.current === current) pause(); };
+      setPlaying(clip);
+      setGate(waitForSpeech ? "playing" : null);
+      if (adopted && player.ended) { ended(); return; }
+      if (!adopted || player.paused) {
+        void player.play()?.catch(() => {
+          if (playback.current === current && player.onended === ended) pause();
+        });
+      }
+    }
+    next(0, Boolean(existingCover));
   }
 
   function play(clips: readonly FirstDayVoiceClip[], pauseMs = 0) {
-    stop();
-    if (!clips.length || document.hidden) return;
-    const player = audio.current ??= new Audio();
-    player.preservesPitch = true;
-    const sequence = generation.current;
-    function finish() {
-      if (generation.current !== sequence) return;
-      stopFollowing.current?.();
-      stopFollowing.current = undefined;
-      player.onended = null;
-      player.onerror = null;
-      setPlaying(null);
+    if (playback.current?.waitForSpeech) {
+      if (gate === "resume") resume();
+      return;
     }
-    function next(index: number) {
-      if (generation.current !== sequence) return;
-      const clip = clips[index];
-      if (!clip || document.hidden) { finish(); return; }
-      stopFollowing.current?.();
-      const rate = firstDayVoiceRate(clip);
-      player.defaultPlaybackRate = rate;
-      player.src = firstDayVoiceUrl(clip);
-      player.playbackRate = rate;
-      player.onended = () => {
-        if (pauseMs && index + 1 < clips.length) window.setTimeout(() => next(index + 1), pauseMs);
-        else next(index + 1);
-      };
-      player.onerror = finish;
-      stopFollowing.current = readAlong.follow(player, clip);
-      setPlaying(clip);
-      void player.play()?.catch(finish);
-    }
-    next(0);
+    start(clips, pauseMs, false, false);
   }
 
-  const playCover = useEffectEvent(() => play(["cover"]));
-
-  useEffect(() => {
-    let mounted = true;
-    queueMicrotask(() => {
-      if (!mounted) return;
-      const player = takeCoverAudio();
-      const entry = createFirstDayProgressStore().getSnapshot();
-      if (entry.position !== 0 || !entry.sound || document.hidden) { player?.pause(); return; }
-      if (player) {
-        audio.current = player;
-        if (!player.ended && !player.paused) {
-          stopFollowing.current = readAlong.follow(player, "cover");
-          setPlaying("cover");
-          player.onended = player.onerror = () => setPlaying(null);
-        }
-      } else {
-        playCover();
-      }
-    });
-    function cancelOnHide() {
-      if (!document.hidden) return;
-      generation.current += 1;
-      stopFollowing.current?.();
-      stopFollowing.current = undefined;
-      audio.current?.pause();
-      setPlaying(null);
+  function playScene(clips: readonly FirstDayVoiceClip[], waitForSpeech: boolean, append = false, adoptCover = false) {
+    if (!clips.length) return;
+    const current = playback.current;
+    if (append && current?.scene) {
+      current.clips.push(...clips);
+      return;
     }
-    document.addEventListener("visibilitychange", cancelOnHide);
+    start(clips, scenePause, waitForSpeech, true, adoptCover);
+  }
+
+  const readProgress = useCallback(() => {
+    const current = playback.current;
+    if (!current || !audio.current) return 0;
+    const total = current.clips.reduce((sum, clip) => sum + clipLength(clip), 0) + (current.clips.length - 1) * current.pauseMs;
+    const before = current.clips.slice(0, current.index).reduce((sum, clip) => sum + clipLength(clip) + current.pauseMs, 0);
+    const rate = firstDayVoiceRate(current.clips[current.index]);
+    const within = current.gapStart === undefined ? Math.min(clipLength(current.clips[current.index]), audio.current.currentTime / rate * 1000)
+      : clipLength(current.clips[current.index]) + Math.min(current.pauseMs, performance.now() - current.gapStart);
+    return total > 0 ? Math.min(1, (before + within) / total) : 0;
+  }, []);
+
+  const onHide = useEffectEvent(() => { if (document.hidden) pause(); });
+  useEffect(() => {
+    const onVisibilityChange = () => onHide();
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
-      mounted = false;
-      document.removeEventListener("visibilitychange", cancelOnHide);
-      generation.current += 1;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      const player = audio.current;
+      playback.current = null;
+      window.clearTimeout(timer.current);
       stopFollowing.current?.();
-      stopFollowing.current = undefined;
-      if (audio.current) {
-        audio.current.onended = null;
-        audio.current.onerror = null;
-        audio.current.pause();
+      if (player) {
+        player.onended = null;
+        player.onerror = null;
+        player.pause();
       }
     };
-  }, [readAlong]);
+  }, []);
 
-  return { playing, play, stop, readAlong };
+  return { playing, play, playScene, pause, stop, readAlong, gate, resume, readProgress };
 }

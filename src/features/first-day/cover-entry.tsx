@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { ComponentProps, MouseEvent } from "react";
 import { createFirstDayProgressStore } from "./first-day-progress";
-import { FIRST_DAY_AUDIO_RATE, firstDayVoiceUrl } from "./narration";
+import { firstDayVoiceRate, firstDayVoiceUrl } from "./narration";
 
 let pending: HTMLAudioElement | null = null;
 
@@ -22,7 +22,7 @@ export function FirstDayLink({ onClick, ...props }: Omit<ComponentProps<typeof L
     pending = null;
     if (position > 0 || !sound) return;
     const player = pending = new Audio(firstDayVoiceUrl("cover"));
-    player.playbackRate = FIRST_DAY_AUDIO_RATE;
+    player.playbackRate = firstDayVoiceRate("cover");
     void player.play()?.catch(() => {});
   }
   return <Link {...props} href="/first-day" onClick={enter} />;

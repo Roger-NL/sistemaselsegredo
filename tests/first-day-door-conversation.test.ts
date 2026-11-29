@@ -3,14 +3,21 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FirstDay } from "@/features/first-day/FirstDay";
+import { createReadAlong } from "@/features/first-day/ReadAlongText";
+import { dubbedRecordings } from "@/features/first-day/first-day-dub-word-times";
+import type { FirstDayVoiceClip } from "@/features/first-day/narration";
 
 const play = vi.hoisted(() => vi.fn());
+const playScene = vi.hoisted(() => vi.fn());
 vi.mock("@/features/first-day/useFirstDayNarration", () => ({
-  useFirstDayNarration: () => ({ play, stop: vi.fn(), playing: null }),
+  useFirstDayNarration: () => ({ play, playScene, pause: vi.fn(), stop: vi.fn(), playing: null, readAlong,
+    gate, resume: vi.fn(), readProgress: () => 0 }),
 }));
 
 let root: Root;
 let container: HTMLElement;
+let readAlong: ReturnType<typeof createReadAlong>;
+let gate: "playing" | null;
 const storage = "basedspeak:first-day:v1";
 const door = "close-the-door";
 
@@ -28,7 +35,10 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
+  readAlong = createReadAlong();
+  gate = null;
   play.mockClear();
+  playScene.mockClear();
 });
 
 afterEach(() => {
@@ -37,6 +47,31 @@ afterEach(() => {
   localStorage.removeItem(storage);
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it.each([
+  ["the-comic-1", "dub-p08-intro", ".fd1-caption", "Rafael"],
+  ["meet-leo-v2-explanation", "dub-p16-this-note", ".fd1-rule-note", "Ana"],
+  ["borrow-comic-v2-strip", "dub-p20-permit-setup", "figcaption", "Léo"],
+  ["see-you-tomorrow-v2-challenge", "dub-p32-prompt", "legend", "Ana"],
+] as const)("underlines only the spoken word for %s and clears on pause", (pageId, clip: FirstDayVoiceClip, selector, word) => {
+  localStorage.setItem(storage, JSON.stringify({ pageId, sound: true }));
+  act(() => root.render(createElement(FirstDay)));
+  const player = document.createElement("audio");
+  vi.spyOn(player, "readyState", "get").mockReturnValue(2);
+  const paused = vi.spyOn(player, "paused", "get").mockReturnValue(false);
+  const [start, end] = dubbedRecordings[clip]!.times[0];
+  player.currentTime = (start + end) / 200;
+  let detach: (() => void) | undefined;
+  act(() => { detach = readAlong.follow(player, clip); });
+  const highlighted = container.querySelectorAll("[data-read-along-active]");
+  expect(highlighted).toHaveLength(1);
+  expect(highlighted[0].textContent).toBe(word);
+  expect(highlighted[0].closest(selector)).not.toBeNull();
+  paused.mockReturnValue(true);
+  act(() => { player.dispatchEvent(new Event("pause")); });
+  expect(container.querySelector("[data-read-along-active]")).toBeNull();
+  act(() => detach?.());
 });
 
 it("reveals Ana's reply on a correct answer, plays both speakers, and restores independent replay", () => {
@@ -52,7 +87,7 @@ it("reveals Ana's reply on a correct answer, plays both speakers, and restores i
   act(() => check!.click());
   expect(forward.disabled).toBe(false);
   expect(forward.querySelector(".fd1-challenge-next-unlock")).not.toBeNull();
-  expect(play).toHaveBeenCalledExactlyOnceWith(["challenge-door", "ana-door-reply"], 350);
+  expect(playScene).toHaveBeenCalledWith(["challenge-door", "ana-door-reply"], true, true, false);
 
   act(() => root.unmount());
   play.mockClear();
@@ -112,12 +147,20 @@ it("keeps the question and retry feedback in Portuguese and all options in Engli
 });
 
 it.each([
-  ["permission-rule", "Peça permissão", "Can I", "permission-rule"],
-  ["the-comic-4", "Como dizer onde algo está", "Para perguntar onde está o caderno, Ana diz “Where is my notebook?”", null],
-  ["meet-leo-v2-explanation", "Quem está sendo apresentado?", "“This” indica alguém que está perto", null],
-  ["borrow-comic-v2-explanation", "O que muda antes de “take”?", "Aqui, “take” quer dizer “levar”", null],
-  ["see-you-tomorrow-v2-explanation", "Vir, ficar e ir embora", "Quando Ana diz “Come here!”", null],
-])("keeps %s in Portuguese except for the English expressions being taught", (pageId, title, excerpt, clip) => {
+  ["permission-rule", "Peça permissão", "Can I", ["permission-rule"]],
+  ["the-comic-4", "Como dizer onde algo está", "Para perguntar onde está o caderno, Ana diz “Where is my notebook?”", [
+    "dub-p11-intro", "dub-p11-here", "dub-p11-here-note", "dub-p11-there", "dub-p11-there-note", "dub-p11-where", "dub-p11-where-note",
+  ]],
+  ["meet-leo-v2-explanation", "Quem está sendo apresentado?", "“This” indica alguém que está perto", [
+    "dub-p16-intro", "dub-p16-this-rafael", "dub-p16-this-note", "dub-p16-meet-leo", "dub-p16-meet-note",
+  ]],
+  ["borrow-comic-v2-explanation", "O que muda antes de “take”?", "Aqui, “take” quer dizer “levar”", [
+    "dub-p21-intro", "dub-p21-permit", "dub-p21-permit-note", "dub-p21-help", "dub-p21-help-note", "dub-p21-ask", "dub-p21-ask-note",
+  ]],
+  ["see-you-tomorrow-v2-explanation", "Vir, ficar e ir embora", "Quando Ana diz “Come here!”", [
+    "dub-p31-intro", "dub-p31-come", "dub-p31-come-note", "dub-p31-stay", "dub-p31-stay-note", "dub-p31-leave", "dub-p31-leave-note",
+  ]],
+])("keeps %s in Portuguese except for the English expressions being taught", (pageId, title, excerpt, clips) => {
   localStorage.setItem(storage, JSON.stringify({ pageId, sound: true, readingLanguage: "en" }));
   act(() => root.render(createElement(FirstDay)));
 
@@ -131,13 +174,13 @@ it.each([
   expect(container.querySelector(".fd1-rule-examples [lang='en']")).not.toBeNull();
   expect(container.querySelector(".fd1-language-preview")).toBeNull();
 
-  if (clip) {
-    expect(listen?.getAttribute("aria-label")).toBe("Ouvir narração em português");
-    act(() => listen!.click());
-    expect(play).toHaveBeenCalledExactlyOnceWith([clip], undefined);
-  } else {
-    expect(listen).toBeNull();
-    expect(play).not.toHaveBeenCalled();
+  expect(listen?.getAttribute("aria-label")).toBe(pageId === "permission-rule" ? "Ouvir narração em português" : "Ouvir esta página");
+  act(() => listen!.click());
+  expect(play).toHaveBeenCalledExactlyOnceWith(clips, undefined);
+  if (pageId === "permission-rule") {
+    const examples = container.querySelector<HTMLButtonElement>('button[aria-label="Ouvir exemplos"]')!;
+    act(() => examples.click());
+    expect(play).toHaveBeenLastCalledWith(["dub-p06-seat", "dub-p06-seat-note", "dub-p06-open", "dub-p06-open-note"], undefined);
   }
 });
 
@@ -427,6 +470,23 @@ it("numbers the five court questions and unlocks completion only after the last 
   expect(container.querySelector(".fd-sequel-confirmation")?.textContent).toBe("Você completou a conversa!");
 });
 
+it("keeps the court answer silent until the learner solves the question", () => {
+  localStorage.setItem(storage, JSON.stringify({
+    pageId: "see-you-tomorrow-v2-challenge", sound: true, sequelActivityVersion: 2, partFiveChallengeVersion: 2,
+  }));
+  act(() => root.render(createElement(FirstDay)));
+
+  const listen = container.querySelector<HTMLButtonElement>('button[aria-label="Ouvir esta página"]')!;
+  act(() => listen.click());
+  expect(play).toHaveBeenCalledExactlyOnceWith(["dub-p32-intro", "dub-p32-prompt"], undefined);
+  const choices = [...container.querySelectorAll<HTMLButtonElement>("[data-choice] button")];
+  play.mockClear();
+  act(() => choices.find(button => button.textContent === "Stay with us!")!.click());
+  expect(play).not.toHaveBeenCalled();
+  act(() => choices.find(button => button.textContent === "Come with us!")!.click());
+  expect(playScene).toHaveBeenCalledWith(["dub-p32-ana", "dub-p33-prompt"], true, true, false);
+});
+
 it.each([
   [23, "meeting", 0, "v2-rafael-combina", "Tomorrow at lunch?", "Amanhã, no almoço?"],
   [23, "meeting", 1, "v2-leo-confirma", "Right here.", "Aqui mesmo."],
@@ -481,8 +541,23 @@ it.each([false, true])("builds and keeps the Portuguese translation of the Engli
     expect(container.querySelector(".fd1-balloon .fd1-translation[lang='pt-BR']")?.textContent).toBe(translation);
   }
   expect(container.querySelector(".fd1-spoken-line[lang='en']")?.textContent).toBe("Hi, can I sit here?");
-  if (sound) expect(play).toHaveBeenLastCalledWith(["learner-seat"], undefined);
-  else expect(play).not.toHaveBeenCalled();
+  if (sound) expect(playScene).toHaveBeenCalledWith(["learner-seat"], true, true, false);
+  else expect(playScene).not.toHaveBeenCalled();
+});
+
+it.each([false, true])("replays the completed introduction and gates forward only before course completion (%s)", async demoCompleted => {
+  localStorage.setItem(storage, JSON.stringify({ pageId: "meet-ana", sound: true, counts: { "meet-ana": 5 }, demoCompleted }));
+  gate = "playing";
+  await act(async () => root.render(createElement(FirstDay)));
+  expect(playScene).toHaveBeenCalledWith(["rafael-sits-pt", "rafael-intro"], !demoCompleted, false, false);
+  const forward = container.querySelector<HTMLButtonElement>(".fd1-nav > [data-lesson-button]")!;
+  expect(forward.disabled).toBe(!demoCompleted);
+  expect(Boolean(forward.querySelector(".fd1-next-audio-film progress"))).toBe(!demoCompleted);
+  if (!demoCompleted) {
+    gate = null;
+    act(() => root.render(createElement(FirstDay)));
+    expect(forward.disabled).toBe(false);
+  }
 });
 
 it("keeps the borrowing hints while the learner assembles, undoes and confirms the new request", () => {

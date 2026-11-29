@@ -5,9 +5,12 @@ import { Fragment, useContext, useState, type ReactNode } from "react";
 import { DragSource, DropTarget, LessonDragProvider, useLessonDrag } from "../first-encounters/LessonDrag";
 import type { LessonSoundCue } from "../first-encounters/lesson-sounds";
 import type { ChallengeAttempt } from "./first-day-progress";
+import { dubPage } from "./first-day-dub";
+import type { FirstDayVoiceClip } from "./narration";
 import type { Bilingual, PartTwoPage, PartTwoArt, RulePiece } from "./part-two-content";
 import { partOnePortraitMedia, tallComicStripMedia } from "./content";
 import { EnglishWords, MeaningContext } from "./WordMeaning";
+import { DubbedText } from "./ReadAlongText";
 import { StoryPanel, type BalloonPrint } from "./StoryPanel";
 
 // Balloon centers and mouths follow the two independently framed editions.
@@ -52,13 +55,13 @@ export function StudyArt({ image, portraitImage, strip = false }: PartTwoArt & {
   </picture>;
 }
 
-export function StudyWords({ text, focus }: { text: string; focus?: string }) {
+export function StudyWords({ text, focus, track }: { text: string; focus?: string; track?: FirstDayVoiceClip }) {
   const start = focus ? text.indexOf(focus) : -1;
-  if (!focus || start < 0) return <EnglishWords text={text}/>;
+  if (!focus || start < 0) return <DubbedText track={track} text={text} glossary/>;
   return <>
-    <EnglishWords text={text.slice(0, start)}/>
-    <mark className="fd1-study-focus"><EnglishWords text={focus}/></mark>
-    <EnglishWords text={text.slice(start + focus.length)}/>
+    <DubbedText track={track} text={text.slice(0, start)} glossary/>
+    <mark className="fd1-study-focus"><DubbedText track={track} text={focus} glossary/></mark>
+    <DubbedText track={track} text={text.slice(start + focus.length)} glossary/>
   </>;
 }
 
@@ -99,17 +102,17 @@ function StudyCaption({ children, translation }: { children: ReactNode; translat
   </div>;
 }
 
-function SpokenLine({ line }: { line: Bilingual }) {
+function SpokenLine({ line, track }: { line: Bilingual; track?: FirstDayVoiceClip }) {
   return <>
-    <b className="fd1-spoken-line" lang="en"><EnglishWords text={line.en}/></b>
+    <b className="fd1-spoken-line" lang="en"><DubbedText track={track} text={line.en} glossary/></b>
     <span className="fd1-translation" lang="pt-BR">{line.pt}</span>
   </>;
 }
 
-function CompletedLine({ line, speaker = "Rafael" }: { line: Bilingual; speaker?: string }) {
+function CompletedLine({ line, speaker = "Rafael", track }: { line: Bilingual; speaker?: string; track?: FirstDayVoiceClip }) {
   return <div className="fd2-completed-line">
     <strong>{speaker}</strong>
-    <SpokenLine line={line}/>
+    <SpokenLine line={line} track={track}/>
   </div>;
 }
 
@@ -135,9 +138,11 @@ function ComicActionMoment({ page, count, onPlace, cue, portrait }: Omit<Props, 
   const placement = art.placement ?? (page.part !== 2 ? unanchored
     : request ? (done ? placements.show : placements.request) : (done ? placements.agreement : placements.reaction));
   const speaker = page.reply.speaker ?? "Ana";
+  const audio = dubPage(page.id);
+  const answer = audio?.frames?.[0]?.answer;
   const fullLine = { en: [page.prefix?.en, ...page.words].filter(Boolean).join(" "), pt: page.translations[page.words.length] };
   const guidance = <p className="fd1-guidance" aria-live="polite">
-    {mistake ? "Tente a palavra destacada." : "Leve a palavra destacada até o balão."}
+    {mistake ? "Tente a palavra destacada." : <DubbedText track={audio?.intro[1]} text="Leve a palavra destacada até o balão."/>}
   </p>;
   function place(index: number) {
     if (done) return;
@@ -157,10 +162,10 @@ function ComicActionMoment({ page, count, onPlace, cue, portrait }: Omit<Props, 
       <StoryPanel page={{ id: page.id, ...art }} portrait={portrait} placement={placement} expanded={count > 0}
         variant={done ? "dialogue" : "exercise"}>
         {done ? <div className="fd1-bubble-body fd2-reply-balloon" role="status" aria-label={`Resposta de ${speaker}`}>
-          <small>{speaker}</small><SpokenLine line={page.reply}/>
+          <small>{speaker}</small><SpokenLine line={page.reply} track={answer?.at(-1)}/>
         </div> : <Assembly words={page.words} placed={placed} slots={page.words.length} prefix={page.prefix?.en} translation={page.translations[count]}/>}
       </StoryPanel>
-      {done ? <div className="fd1-story-strip fd2-reply"><CompletedLine line={fullLine}/></div>
+      {done ? <div className="fd1-story-strip fd2-reply"><CompletedLine line={fullLine} track={answer?.[0]}/></div>
         : <div className="fd1-story-strip fd1-guided-controls">
           {page.aside ? <div className="fd2-guided-context">
             <CompletedLine line={page.aside} speaker={page.aside.speaker}/>
@@ -172,13 +177,15 @@ function ComicActionMoment({ page, count, onPlace, cue, portrait }: Omit<Props, 
   </LessonDragProvider>;
 }
 
-export function ComicStrip({ page }: { page: Pick<Extract<PartTwoPage, { kind: "Tirinha" }>, "title" | "panels"> }) {
+export function ComicStrip({ page }: { page: Pick<Extract<PartTwoPage, { kind: "Tirinha" }>, "id" | "title" | "panels"> }) {
+  const study = dubPage(page.id)?.study;
   return <section className="fd-examples fd1-strip" aria-label={page.title}>
-    {page.panels.map(panel => <figure key={panel.line.en} className="fd1-study-panel">
+    {page.panels.map((panel, index) => <figure key={panel.line.en} className="fd1-study-panel">
       <StudyArt {...panel.art} strip/>
       <figcaption>
         {panel.context && <span className="fd1-study-label" lang="pt-BR">{panel.context}</span>}
-        <StudyCaption translation={panel.line.pt}><StudyWords text={panel.line.en} focus={panel.focus}/></StudyCaption>
+        <StudyCaption translation={panel.line.pt}><StudyWords text={panel.line.en} focus={panel.focus} track={study?.[index * 2 + 1]}/></StudyCaption>
+        {panel.narrator && <p className="fd1-study-narrator" lang="pt-BR"><DubbedText track={study?.[index * 2]} text={panel.narrator}/></p>}
       </figcaption>
     </figure>)}
   </section>;
@@ -200,21 +207,23 @@ export function RuleFormula({ pieces, vocabularyLabel }: { pieces: readonly Rule
 }
 
 function ComicRule({ page }: { page: Extract<PartTwoPage, { kind: "Explicação" }> }) {
+  const study = dubPage(page.id)?.study;
   return <section className="fd-rule fd1-rule" aria-label={page.title}>
     <RuleFormula pieces={page.pieces} vocabularyLabel={page.vocabulary ? "Palavras de lugar" : undefined}/>
     <ol className="fd1-rule-examples" data-panel-count={page.examples.length} aria-label="Exemplos da regra">
-      {page.examples.map(example => {
+      {page.examples.map((example, exampleIndex) => {
+        const track = study?.[exampleIndex * 2];
         const tokens = example.tokens ?? example.line.en.split(" ").map((text, piece) => ({ text, piece }));
         return <li key={example.line.en} className="fd1-study-panel">
           <StudyArt {...example.art}/>
           <StudyCaption translation={example.line.pt}>
             {tokens.map(({ text, piece }, index) => <Fragment key={index}>
               {index > 0 && " "}
-              {piece === undefined ? <EnglishWords text={text}/>
-                : <strong data-tone={ruleTones[piece]}><EnglishWords text={text}/></strong>}
+              {piece === undefined ? <DubbedText track={track} text={text} glossary/>
+                : <strong data-tone={ruleTones[piece]}><DubbedText track={track} text={text} glossary/></strong>}
             </Fragment>)}
           </StudyCaption>
-          <p className="fd1-rule-note" lang="pt-BR">{example.explanation}</p>
+          <p className="fd1-rule-note" lang="pt-BR"><DubbedText track={study?.[exampleIndex * 2 + 1]} text={example.explanation}/></p>
         </li>;
       })}
     </ol>
@@ -333,6 +342,8 @@ function PartialRequest({ page, attempt, onAttempt, cue, portrait }: ComicChalle
 function ComicChallenge({ page, attempt, onAttempt, cue, portrait }: ComicChallengeProps<TwoRoundPage>) {
   const roundIndex = attempt.round ?? 0;
   const round = page.rounds[roundIndex] ?? page.rounds[0];
+  const audio = dubPage(page.id)?.rounds;
+  const roundAudio = audio?.[roundIndex];
   const { placed, result } = attempt;
   const full = placed.length === round.solution.length;
   const solved = result === "correct" && roundIndex === 1;
@@ -372,21 +383,22 @@ function ComicChallenge({ page, attempt, onAttempt, cue, portrait }: ComicChalle
         expanded={placed.length > 0} variant={solved ? "dialogue" : "exercise"}>
         {solved ? <div className="fd1-bubble-body fd2-reply-balloon" role="status">
           <small>{round.speaker ?? (round.choice ? "Resposta" : "Rafael")}</small>
-          <SpokenLine line={{ en: placed.map(i => round.bank[i]).join(" "), pt: round.translation }}/>
+          <SpokenLine line={{ en: placed.map(i => round.bank[i]).join(" "), pt: round.translation }} track={roundAudio?.answer?.[0]}/>
         </div> : round.choice ? <div className="fd1-bubble-body fd2-choice-preview">
           <span className="fd1-slots" lang="en">{placed.length ? <b>{round.bank[placed[0]]}</b> : <i aria-hidden="true"/>}</span>
         </div> : <Assembly words={round.bank} placed={placed} slots={round.solution.length}
           translation={translation} speaker={round.speaker}/>}
       </StoryPanel>
       {solved ? <div className="fd1-story-strip fd2-reply fd2-solved" role="status">
-        <CompletedLine line={requestLine} speaker={requestRound.speaker ?? (requestRound.choice ? "Resposta" : "Rafael")}/>
+        <CompletedLine line={requestLine} speaker={requestRound.speaker ?? (requestRound.choice ? "Resposta" : "Rafael")}
+          track={audio?.[0]?.answer?.[0]}/>
         <strong>{round.choice ? "Você completou o desafio!" : "Você completou o diálogo!"}</strong>
       </div> : <div className="fd1-story-strip fd2-challenge-controls">
         <div className="fd2-instruction" lang="pt-BR" aria-live="polite" aria-atomic="true">
           <strong>{roundIndex + 1} / {page.rounds.length} · {round.label}</strong>
-          <p className="fd2-question">{round.instruction}</p>
+          <p className="fd2-question"><DubbedText track={roundAudio?.prompt?.at(-1)} text={round.instruction}/></p>
           <p className="fd2-instruction-help" data-result={result}>
-            {help}
+            <DubbedText track={result === "incorrect" ? roundAudio?.hint?.[0] : undefined} text={help}/>
           </p>
         </div>
         {round.choice ? <div className="fd1-words fd2-tray" data-choice role="group" aria-label="Escolhas do desafio" lang="en">

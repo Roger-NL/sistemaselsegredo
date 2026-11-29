@@ -150,14 +150,17 @@ export const sequelPages: readonly SequelPage[] = [
     panels: [
       {
         context: "Ana apresenta Rafael", line: { en: "This is Rafael.", pt: "Esse é o Rafael." },
+        narrator: "Ana olha para Léo e indica Rafael.",
         art: studyArt(3, "tirinha-this-is-rafael", "Ana olha para Léo e indica Rafael à mesa da cafeteria."),
       },
       {
         context: "Ana apresenta Léo", line: { en: "Rafael, this is Leo.", pt: "Rafael, esse é o Léo." },
+        narrator: "Agora Ana fala com Rafael e apresenta Léo.",
         art: studyArt(3, "tirinha-this-is-leo", "Ana olha para Rafael e indica Léo à mesa da cafeteria."),
       },
       {
         context: "Ana usa “Meet”", line: { en: "Leo, meet Rafael.", pt: "Léo, conheça o Rafael." },
+        narrator: "Ana convida Léo a conhecer Rafael.",
         art: studyArt(3, "tirinha-meet-rafael", "Ana fala com Léo. Rafael sorri e leva a mão ao peito."),
       },
     ],
@@ -223,9 +226,12 @@ export const sequelPages: readonly SequelPage[] = [
     ...borrowComic, id: "borrow-comic-v2-strip", kind: "Tirinha", title: "Take",
     caption: "“Take” quer dizer “levar”. Veja quem leva.",
     panels: [
-      { line: takeComic, focus: "take", art: studyArt(4, "take-tirinha-gibi", "Léo oferece o gibi a Rafael.") },
-      { line: takeTray, focus: "take", art: studyArt(4, "take-tirinha-bandeja", "Léo pede que Ana leve a bandeja.") },
-      { line: takeCup, focus: "take", art: studyArt(4, "take-tirinha-copo", "Léo pergunta se pode levar o copo.") },
+      { line: takeComic, focus: "take", narrator: "Léo oferece o gibi a Rafael.",
+        art: studyArt(4, "take-tirinha-gibi", "Léo oferece o gibi a Rafael.") },
+      { line: takeTray, focus: "take", narrator: "Léo pede ajuda com a bandeja.",
+        art: studyArt(4, "take-tirinha-bandeja", "Léo pede que Ana leve a bandeja.") },
+      { line: takeCup, focus: "take", narrator: "Léo pergunta se pode levar o copo.",
+        art: studyArt(4, "take-tirinha-copo", "Léo pergunta se pode levar o copo.") },
     ],
   },
   {
@@ -330,14 +336,17 @@ export const sequelPages: readonly SequelPage[] = [
     panels: [
       {
         line: { en: "Come play with us!", pt: "Vem jogar com a gente!" }, focus: "Come",
+        narrator: "Rafael chama Ana pra jogar com eles.",
         art: studyArt(5, "quadra-tirinha-come", "Rafael e Léo jogam basquete. Rafael chama Ana para jogar com eles."),
       },
       {
         line: { en: "I can stay for one more game.", pt: "Posso ficar pra mais uma partida." }, focus: "stay",
+        narrator: "A partida acaba. Rafael ainda tem tempo pra mais uma.",
         art: studyArt(5, "quadra-tirinha-stay", "No fim da partida, Léo ergue a bola e Rafael diz que pode ficar para mais uma."),
       },
       {
         line: { en: "I have to leave now.", pt: "Tenho que ir embora agora." }, focus: "leave",
+        narrator: "Depois da última cesta, Rafael olha o relógio. É hora de pegar o ônibus.",
         art: studyArt(5, "quadra-tirinha-leave", "Depois da última cesta, Rafael olha o relógio. Ele precisa sair para pegar o ônibus."),
       },
     ],

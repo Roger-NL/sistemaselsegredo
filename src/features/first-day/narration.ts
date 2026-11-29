@@ -20,12 +20,12 @@ export const permissionRuleCopy = {
 const anaIntroductionCaption = "Ana dá um sorriso e se apresenta.";
 
 export const narration = {
-  "lunchtime-pt": { text: "No intervalo, você pega a bandeja e procura um lugar.", bundled: true },
-  "empty-chair-pt": { text: "Ana lê um gibi. Há uma cadeira livre ao lado dela.", bundled: true },
-  "ana-looks-up-pt": { text: "Ana levanta os olhos e afasta a bolsa.", bundled: true },
-  "ana-introduces-herself-pt": { text: anaIntroductionCaption, bundled: true },
+  "lunchtime-pt": { text: "No intervalo, você pega a bandeja e procura um lugar." },
+  "empty-chair-pt": { text: "Ana lê um gibi. Há uma cadeira livre ao lado dela." },
+  "ana-looks-up-pt": { text: "Ana levanta os olhos e afasta a bolsa." },
+  "ana-introduces-herself-pt": { text: anaIntroductionCaption },
   cover: { text: `${coverCopy.title}. ${coverCopy.subtitle.join(" ")} ${coverCopy.start}.` },
-  "rafael-sits-pt": { text: "Rafael põe a bandeja na mesa e se senta ao lado de Ana. É hora de se apresentar.", bundled: true },
+  "rafael-sits-pt": { text: "Rafael põe a bandeja na mesa e se senta ao lado de Ana. É hora de se apresentar." },
   "three-requests": { text: `${examplesCopy.title}. ${examplesCopy.description}` },
   "permission-rule": { text: `${permissionRuleCopy.title}. ${permissionRuleCopy.lead} ${permissionRuleCopy.detail}` },
   "door-instruction-pt": { text: "A porta está aberta. Antes de fechá-la, peça permissão à Ana." },
@@ -36,13 +36,13 @@ export type NarrationClip = keyof typeof narration;
 export const dialogue = {
   "learner-seat": { text: "Hi, can I sit here?" },
   "ana-sure": { text: "Sure!" },
-  "rafael-intro": { text: "I’m Rafael, by the way.", bundled: true },
+  "rafael-intro": { text: "I’m Rafael, by the way." },
   "ana-intro": { text: "I’m Ana." },
   "example-window": { text: "Can I open it?" },
   "example-seat": { text: "Can I sit here?" },
   "example-comic": { text: "Can I see it?" },
   "challenge-door": { text: "Can I close the door?" },
-  "ana-door-reply": { text: "Sure! It’s noisy out there.", bundled: true },
+  "ana-door-reply": { text: "Sure! It’s noisy out there." },
 } as const;
 
 export type DialogueClip = keyof typeof dialogue;
@@ -58,19 +58,16 @@ export type FirstDayWord = keyof typeof wordVoices;
 type WordClip = (typeof wordVoices)[FirstDayWord];
 export type FirstDayVoiceClip = NarrationClip | DialogueClip | WordClip
   | "tutorial-lookup" | "tutorial-place"
-  | "tutorial-door-en" | "tutorial-yes" | "tutorial-there";
+  | "tutorial-door-en" | "tutorial-yes" | "tutorial-there" | `dub-${string}`;
 
 export function firstDayVoiceRate(clip: FirstDayVoiceClip) {
-  if (clip.startsWith("word-") || clip === "tutorial-yes" || clip === "tutorial-there") return 0.85;
-  if (clip.startsWith("tutorial-")) return 1;
-  return FIRST_DAY_AUDIO_RATE;
+  return clip.startsWith("word-") ? 0.85 : 1;
 }
-const voiceLines: Partial<Record<FirstDayVoiceClip, { text: string; bundled?: boolean }>> = { ...narration, ...dialogue };
 
 export function firstDayVoiceUrl(clip: FirstDayVoiceClip) {
-  if (clip.startsWith("tutorial-")) return `/first-day-part-one/audio/${clip}.mp3`;
-  if (clip.startsWith("word-") || voiceLines[clip]?.bundled) return `/first-day-part-one/audio/${clip}.mp3`;
-  return `/first-day/${clip in dialogue ? "dialogue" : "narration"}/${clip}.mp3`;
+  const edited = clip.startsWith("word-") || clip === "dub-p09-reply-setup" || clip === "dub-p28-duet";
+  const extension = edited ? "m4a" : "mp3";
+  return `/first-day-dub/${clip}.${extension}`;
 }
 
 export const arrivalNarration = ["lunchtime-pt", "empty-chair-pt"] as const;

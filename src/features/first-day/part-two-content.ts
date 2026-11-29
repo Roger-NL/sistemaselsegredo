@@ -15,7 +15,7 @@ export type ComicAction = PageInfo & {
   aside?: CharacterLine;
   reply: Bilingual & { speaker?: string };
 };
-export type ComicExample = { context?: string; line: Bilingual; art: PartTwoArt; focus?: string };
+export type ComicExample = { context?: string; narrator?: string; line: Bilingual; art: PartTwoArt; focus?: string };
 export type RulePiece = { token: string; meaning: string };
 type ComicExamples = PageInfo & { kind: "Tirinha"; panels: readonly ComicExample[] };
 type ComicRule = PageInfo & {
@@ -94,14 +94,17 @@ export const partTwoPages: readonly PartTwoPage[] = [
     panels: [
       {
         line: { en: "It’s here.", pt: "Está aqui." }, focus: "here",
+        narrator: "Rafael aponta para a mochila ao lado dos pés.",
         art: locationArt("tirinha-here", "Rafael aponta com as duas mãos para a mochila ao lado dos seus pés."),
       },
       {
         line: { en: "It’s there.", pt: "Está ali." }, focus: "there",
+        narrator: "Agora ele aponta para a mochila no outro banco.",
         art: locationArt("tirinha-there", "Rafael aponta com as duas mãos para a mochila em cima de um banco mais distante."),
       },
       {
         line: { en: "Where is the bag?", pt: "Onde está a mochila?" }, focus: "Where",
+        narrator: "Rafael abre as mãos e pergunta pela mochila.",
         art: locationArt("tirinha-where", "Rafael abre as mãos e olha para Ana enquanto pergunta pela mochila."),
       },
     ],

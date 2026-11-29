@@ -625,6 +625,10 @@ html:has(.lo-app.fd:not([data-fd-study])) { overflow: clip; }
   color: #20291f;
   text-shadow: none;
 }
+.fd [data-read-along-underline] {
+  text-decoration: underline;
+  text-underline-offset: .14em;
+}
 .fd :is(.fd-cover-nav, .fd1-words) [data-read-along-active] {
   background: #244d42;
   color: #fffaf0;
@@ -635,3 +639,37 @@ html:has(.lo-app.fd:not([data-fd-study])) { overflow: clip; }
 .fd .fd-inline-listen { display: inline-grid; place-items: center; border: 1px solid #8c998b; border-radius: 50%; background: #fff9ed; width: 26px; height: 26px; padding: 0; }
 .fd .fd-inline-listen span { display: contents; }
 .fd1-balloon .fd-inline-listen { position: absolute; right: 3%; bottom: 0; }
+
+.fd [data-fd-next-audio] > .br-button-face { position: relative; }
+.fd .fd1-next-audio-film {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 5px;
+  padding-inline: 5px;
+  border-radius: inherit;
+  background: rgb(255 249 225 / 96%);
+  color: #203b31;
+  pointer-events: none;
+}
+.fd .fd1-next-audio-film small {
+  font: 700 clamp(11px, 1vw, 14px)/1.12 var(--comic-body);
+  text-align: center;
+  white-space: normal;
+}
+.fd .fd1-next-audio-film progress {
+  display: block;
+  width: min(104px, 92%);
+  height: 4px;
+  overflow: hidden;
+  appearance: none;
+  border: 0;
+  border-radius: 99px;
+  background: #d8d5bd;
+  accent-color: #39776b;
+}
+.fd .fd1-next-audio-film progress::-webkit-progress-bar { background: #d8d5bd; }
+.fd .fd1-next-audio-film progress::-webkit-progress-value { background: #39776b; }
+.fd .fd1-next-audio-film progress::-moz-progress-bar { background: #39776b; }

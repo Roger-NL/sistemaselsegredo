@@ -4,6 +4,8 @@ import { useState } from "react";
 import { DragSource, DropTarget, LessonDragProvider, useLessonDrag } from "../first-encounters/LessonDrag";
 import type { LessonSoundCue } from "../first-encounters/lesson-sounds";
 import type { ChallengeAttempt } from "./first-day-progress";
+import { dubPage } from "./first-day-dub";
+import type { FirstDayVoiceClip } from "./narration";
 import { ComicStrip, RuleFormula, StudyArt, StudyWords } from "./PartTwoMoment";
 import type { PartTwoArt } from "./part-two-content";
 import { StoryPanel, type BalloonPrint } from "./StoryPanel";
@@ -12,7 +14,7 @@ import type { SequelExercise, SequelPage, SequelPanel } from "./sequel-content";
 import { sequelBalloonPrints, sequelSpeechBeats, sequelSpeechSplit } from "./sequel-balloon-layout";
 import { sequelHintSlots, sequelPlacementWithHints, sequelWordBank } from "./sequel-word-bank";
 import { sequelWordTranslation } from "./sequel-word-translations";
-import { EnglishWords } from "./WordMeaning";
+import { DubbedText } from "./ReadAlongText";
 
 const balloonId = "first-day-sequel-balloon";
 
@@ -40,7 +42,7 @@ function printFor(art: PartTwoArt, speaker: string | undefined, portraitFocus?: 
   return sequelBalloonPrints[artId(art)] ?? balloonPrints[focus];
 }
 
-function SpokenLine({ panel }: { panel: SequelPanel }) {
+function SpokenLine({ panel, tracks }: { panel: SequelPanel; tracks?: readonly FirstDayVoiceClip[] }) {
   const { line } = panel;
   if (!line) return null;
   const id = artId(panel.art);
@@ -48,7 +50,7 @@ function SpokenLine({ panel }: { panel: SequelPanel }) {
   return (parts ?? [line]).map((part, index) => <div key={part.en} data-fd-dialogue-beat=""
     className="fd1-bubble-body fd-sequel-spoken">
     {index === 0 && <small className={parts ? "sr-only" : undefined}>{line.speaker}</small>}
-    <b className="fd1-spoken-line" lang="en"><EnglishWords text={part.en}/></b>
+    <b className="fd1-spoken-line" lang="en"><DubbedText track={tracks?.[index]} text={part.en} glossary/></b>
     <span className="fd1-translation" lang="pt-BR">{part.pt}</span>
   </div>);
 }
@@ -72,12 +74,13 @@ function CheckActions({ canUndo, ready, onUndo, onCheck }: {
   </div>;
 }
 
-function Exercise({ panel, exercise, portrait, placed: savedWords, guided, onEdit, onSolve, cue }: {
+function Exercise({ panel, exercise, portrait, placed: savedWords, guided, prompt, onEdit, onSolve, cue }: {
   panel: SequelPanel;
   exercise: SequelExercise;
   portrait: boolean;
   placed: readonly number[];
   guided: boolean;
+  prompt?: FirstDayVoiceClip;
   onEdit: (placed: readonly number[]) => void;
   onSolve: () => void;
   cue: (sound: LessonSoundCue) => void;
@@ -187,7 +190,7 @@ function Exercise({ panel, exercise, portrait, placed: savedWords, guided, onEdi
         })}
       </StoryPanel>}
       <fieldset className="fd-sequel-exercise">
-        <legend lang="pt-BR">{instruction}</legend>
+        <legend lang="pt-BR"><DubbedText track={prompt} text={instruction}/></legend>
         <div className="fd1-words fd-sequel-choices" data-choice={choose || undefined} data-cloze={cloze ? "" : undefined} lang="en">
           {pieces.map(({ word, index }) => choose
             ? <button key={index} className="fd1-word" type="button" onClick={() => select(index)}>{word}</button>
@@ -218,35 +221,42 @@ export function SequelMoment({ page, portrait, frame, exercise, count, attempt, 
   onSolve: () => void;
   cue: (sound: LessonSoundCue) => void;
 }) {
+  const audio = dubPage(page.id);
   if (page.kind === "Tirinha") return <ComicStrip page={page}/>;
   if (page.kind === "Explicação") return <section className="fd-rule fd1-rule" aria-label={page.title}>
     {page.pieces && <RuleFormula pieces={page.pieces} vocabularyLabel={page.vocabularyLabel}/>}
     <div className="fd1-rule-examples" data-panel-count={page.examples.length}>
-      {page.examples.map(example => <figure className="fd1-study-panel" key={example.line.en}>
+      {page.examples.map((example, index) => <figure className="fd1-study-panel" key={example.line.en}>
         <StudyArt {...example.art} strip/>
         <figcaption className="fd1-study-caption">
           {example.context && <small className="fd1-rule-context" lang="pt-BR">{example.context}</small>}
-          <b className="fd1-study-line" lang="en"><StudyWords text={example.line.en} focus={example.focus}/></b>
+          <b className="fd1-study-line" lang="en"><StudyWords text={example.line.en} focus={example.focus} track={audio?.study?.[index * 2]}/></b>
           <span className="fd1-study-translation" lang="pt-BR">{example.line.pt}</span>
-          {example.explanation && <p className="fd1-rule-note" lang="pt-BR">{example.explanation}</p>}
+          {example.explanation && <p className="fd1-rule-note" lang="pt-BR">
+            <DubbedText track={audio?.study?.[index * 2 + 1]} text={example.explanation}/>
+          </p>}
         </figcaption>
       </figure>)}
     </div>
   </section>;
 
   const panel: SequelPanel = page.kind === "História" ? page.panels[frame] : page.closing?.[frame] ?? { art: page.art };
+  const frameAudio = audio?.frames?.[frame];
   if (exercise) return <Exercise key={count} panel={panel} portrait={portrait} exercise={exercise}
     guided={page.kind === "História"}
+    prompt={page.kind === "Desafio" ? audio?.rounds?.[count]?.prompt?.[0] : frameAudio?.intro?.[0]}
     placed={attempt?.language === "en" ? attempt.placed : []} onEdit={onEdit} onSolve={onSolve} cue={cue}/>;
 
   const tip = page.kind === "História" ? page.tip : undefined;
   return <section className="fd1-story fd-sequel-story" data-story-tip={tip ? "" : undefined} aria-label={page.title}>
     {panel.line ? <StoryPanel page={{ id: panel.art.image.src, ...panel.art }} portrait={portrait}
       placement={printFor(panel.art, panel.line.speaker, panel.portraitFocus)} variant="dialogue">
-      <SpokenLine panel={panel}/>
+      <SpokenLine panel={panel} tracks={frameAudio?.answer ?? frameAudio?.intro ?? audio?.intro.slice(1)}/>
     </StoryPanel> : <ArtOnly art={panel.art}/>}
-    {tip && <StoryTips tip={tip}/>}
+    {tip && <StoryTips tip={tip} tracks={frameAudio?.after}/>}
     {page.kind === "Desafio" && (!page.closing || frame === page.closing.length - 1) &&
-      <output className="fd-sequel-confirmation" role="status" lang="pt-BR">{page.confirmation}</output>}
+      <output className="fd-sequel-confirmation" role="status" lang="pt-BR">
+        <DubbedText track={audio?.complete?.[0]} text={page.confirmation}/>
+      </output>}
   </section>;
 }

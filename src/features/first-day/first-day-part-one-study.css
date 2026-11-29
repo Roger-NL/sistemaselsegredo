@@ -246,7 +246,7 @@
   color: #31665a;
   font: 700 clamp(13px, 1.15vw, 17px)/1.22 var(--comic-body);
 }
-.fd1-rule-note {
+.fd1-rule-note, .fd1-study-narrator {
   margin: auto clamp(12px, 1.3vw, 19px) 12px;
   padding-top: 7px;
   border-top: 1px solid #c8c6ae;
