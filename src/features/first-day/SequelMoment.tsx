@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { DragSource, DropTarget, LessonDragProvider, useLessonDrag } from "../first-encounters/LessonDrag";
+import { DragSource, DropTarget, LessonDragProvider } from "../first-encounters/LessonDrag";
 import type { LessonSoundCue } from "../first-encounters/lesson-sounds";
 import type { ChallengeAttempt } from "./first-day-progress";
 import { dubPage } from "./first-day-dub";
@@ -15,6 +15,7 @@ import { sequelBalloonPrints, sequelSpeechBeats, sequelSpeechSplit } from "./seq
 import { sequelHintSlots, sequelPlacementWithHints, sequelWordBank } from "./sequel-word-bank";
 import { sequelWordTranslation } from "./sequel-word-translations";
 import { DubbedText } from "./ReadAlongText";
+import { ChallengeControls, ChallengeHint } from "./ChallengeControls";
 
 const balloonId = "first-day-sequel-balloon";
 
@@ -59,21 +60,6 @@ function ArtOnly({ art }: { art: PartTwoArt }) {
   return <div className="fd-scene fd1-scene fd-sequel-art-only"><StudyArt {...art}/></div>;
 }
 
-function CheckActions({ canUndo, ready, onUndo, onCheck }: {
-  canUndo: boolean;
-  ready: boolean;
-  onUndo: () => void;
-  onCheck: () => void;
-}) {
-  const { cancel } = useLessonDrag();
-  return <div className="fd1-check-actions">
-    <button type="button" disabled={!canUndo} onClick={() => { cancel(); onUndo(); }}>Desfazer</button>
-    <button type="button" disabled={!ready} onClick={() => { cancel(); onCheck(); }}>
-      Conferir
-    </button>
-  </div>;
-}
-
 function Exercise({ panel, exercise, portrait, placed: savedWords, guided, prompt, onEdit, onSolve, cue }: {
   panel: SequelPanel;
   exercise: SequelExercise;
@@ -112,6 +98,8 @@ function Exercise({ panel, exercise, portrait, placed: savedWords, guided, promp
   const pieces = words.flatMap((word, index) => choose || activeWords.includes(index) ? [{ word, index }] : []);
   const mistakeAt = placed.findIndex((index, slot) => words[index] !== words[answer[slot]]);
   const correctCount = mistakeAt < 0 ? placed.length : mistakeAt;
+  const hintWord = choose ? answer[0] : answer[placed.length];
+  const hint = { piece: hintWord === undefined ? undefined : `sequel-word-${hintWord}`, needsUndo: !choose && mistakeAt >= 0 };
 
   function edit(next: readonly number[]) {
     setWrong(false);
@@ -193,7 +181,8 @@ function Exercise({ panel, exercise, portrait, placed: savedWords, guided, promp
         <legend lang="pt-BR"><DubbedText track={prompt} text={instruction}/></legend>
         <div className="fd1-words fd-sequel-choices" data-choice={choose || undefined} data-cloze={cloze ? "" : undefined} lang="en">
           {pieces.map(({ word, index }) => choose
-            ? <button key={index} className="fd1-word" type="button" onClick={() => select(index)}>{word}</button>
+            ? <button key={index} className="fd1-word" type="button" data-fd-hint-choice={`sequel-word-${index}`}
+              onClick={() => select(index)}>{word}</button>
             : <DragSource key={index} className={guided && index === answer[placed.length]
             ? "fd1-word fd1-word-next" : "fd1-word"}
             item={{ id: `sequel-word-${index}`, kind: "word", value: String(index), label: word }}
@@ -201,8 +190,9 @@ function Exercise({ panel, exercise, portrait, placed: savedWords, guided, promp
         </div>
         <div className="fd-sequel-feedback" lang="pt-BR">
           <span role="status">{guidance}</span>
-          {!choose && !guided && <CheckActions canUndo={hasEnteredWords} ready={placed.length === answer.length}
-            onUndo={() => edit(placed.slice(0, lastEnteredSlot))} onCheck={() => check(placed)}/>}
+          {!guided && (choose ? <div className="fd1-check-actions"><ChallengeHint {...hint}/></div>
+            : <ChallengeControls hint={hint} canEdit={hasEnteredWords} ready={placed.length === answer.length}
+              onUndo={() => edit(placed.slice(0, lastEnteredSlot))} onClear={() => edit([])} onCheck={() => check(placed)}/>)}
         </div>
       </fieldset>
     </section>;

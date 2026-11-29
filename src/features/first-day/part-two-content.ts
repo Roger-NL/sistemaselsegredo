@@ -35,7 +35,7 @@ export type ComicRound = {
   choice?: true;
 };
 export type PartialRequestCopy = {
-  fixed: readonly [string, string, string]; glossary: string; answerHint: string;
+  fixed: readonly [string, string, string]; glossary: string;
   reply: Bilingual; closing: Bilingual; revealArt: PartTwoArt;
 };
 type ComicChallenge = PageInfo & {

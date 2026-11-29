@@ -11,6 +11,7 @@ import type { Bilingual, PartTwoPage, PartTwoArt, RulePiece } from "./part-two-c
 import { partOnePortraitMedia, tallComicStripMedia } from "./content";
 import { EnglishWords, MeaningContext } from "./WordMeaning";
 import { DubbedText } from "./ReadAlongText";
+import { ChallengeControls } from "./ChallengeControls";
 import { StoryPanel, type BalloonPrint } from "./StoryPanel";
 
 // Balloon centers and mouths follow the two independently framed editions.
@@ -95,10 +96,11 @@ function Assembly({ words, placed, slots, translation, prefix, speaker }: {
   </DropTarget>;
 }
 
-function StudyCaption({ children, translation }: { children: ReactNode; translation: string }) {
+function StudyCaption({ children, translation, note }: { children: ReactNode; translation: string; note?: ReactNode }) {
   return <div className="fd1-study-caption">
     <span className="fd1-study-line" lang="en">{children}</span>
     <span className="fd1-study-translation" lang="pt-BR">{translation}</span>
+    {note && <p className="fd1-rule-note" lang="pt-BR">{note}</p>}
   </div>;
 }
 
@@ -216,31 +218,18 @@ function ComicRule({ page }: { page: Extract<PartTwoPage, { kind: "Explicação"
         const tokens = example.tokens ?? example.line.en.split(" ").map((text, piece) => ({ text, piece }));
         return <li key={example.line.en} className="fd1-study-panel">
           <StudyArt {...example.art}/>
-          <StudyCaption translation={example.line.pt}>
+          <StudyCaption translation={example.line.pt}
+            note={<DubbedText track={study?.[exampleIndex * 2 + 1]} text={example.explanation}/>}>
             {tokens.map(({ text, piece }, index) => <Fragment key={index}>
               {index > 0 && " "}
               {piece === undefined ? <DubbedText track={track} text={text} glossary/>
                 : <strong data-tone={ruleTones[piece]}><DubbedText track={track} text={text} glossary/></strong>}
             </Fragment>)}
           </StudyCaption>
-          <p className="fd1-rule-note" lang="pt-BR"><DubbedText track={study?.[exampleIndex * 2 + 1]} text={example.explanation}/></p>
         </li>;
       })}
     </ol>
   </section>;
-}
-
-function ChallengeActions({ placed, full, onEdit, onCheck, showEditing = true }: {
-  placed: readonly number[]; full: boolean; onEdit: (words: readonly number[]) => void; onCheck: () => void; showEditing?: boolean;
-}) {
-  const { cancel } = useLessonDrag();
-  return <div className="fd1-check-actions fd2-check-actions">
-    {showEditing && <>
-      <button type="button" onClick={() => { cancel(); onEdit(placed.slice(0, -1)); }} disabled={!placed.length}>Desfazer</button>
-      <button type="button" onClick={() => { cancel(); onEdit([]); }} disabled={!placed.length}>Limpar</button>
-    </>}
-    <button type="button" onClick={() => { cancel(); onCheck(); }} disabled={!full}>Conferir</button>
-  </div>;
 }
 
 type ComicChallengeProps<Page> = Omit<Props, "page" | "count" | "onPlace"> & {
@@ -255,7 +244,6 @@ function PartialRequest({ page, attempt, onAttempt, cue, portrait }: ComicChalle
   const { placed, result } = attempt;
   const solved = result === "correct";
   const full = placed.length === round.solution.length;
-  const [showHint, setShowHint] = useState(false);
   const lookup = useContext(MeaningContext);
   const art = solved ? request.revealArt : round.art;
   const [start, verb, end] = request.fixed;
@@ -268,12 +256,12 @@ function PartialRequest({ page, attempt, onAttempt, cue, portrait }: ComicChalle
   const translation = correctSubject
     ? placed[1] === round.solution[1] ? round.translation : "Você pode virar…"
     : "";
-  const feedback = showHint ? request.answerHint
-    : result === "incorrect" ? round.retryHint : "Complete os dois quadradinhos.";
+  const feedback = result === "incorrect" ? round.retryHint : "Complete os dois quadradinhos.";
+  const firstIncorrect = placed.findIndex((word, slot) => word !== round.solution[slot]);
+  const hint = round.solution[firstIncorrect < 0 ? placed.length : firstIncorrect];
 
   function edit(next: readonly number[]) {
     lookup("");
-    setShowHint(false);
     onAttempt({ round: 0, placed: next });
   }
 
@@ -328,12 +316,11 @@ function PartialRequest({ page, attempt, onAttempt, cue, portrait }: ComicChalle
           <p className="fd2-instruction-help" data-result={result} aria-live="polite">
             {feedback}
           </p>
-          {result === "incorrect" && !showHint && <button type="button" className="fd2-request-hint"
-            onClick={() => setShowHint(true)}>Mais uma dica</button>}
         </div>
-        <WordTray words={round.bank} order={round.bank.map((_, index) => index)} placed={placed} reusable
-          next={showHint ? round.solution[0] : undefined}/>
-        <ChallengeActions placed={placed} full={full} onEdit={edit} onCheck={check} showEditing={false}/>
+        <WordTray words={round.bank} order={round.bank.map((_, index) => index)} placed={placed} reusable/>
+        <ChallengeControls className="fd2-check-actions" ready={full} canEdit={placed.length > 0}
+          hint={{ piece: hint === undefined ? undefined : `word-${hint}` }}
+          onUndo={() => edit(placed.slice(0, -1))} onClear={() => edit([])} onCheck={check}/>
       </div>}
     </section>
   </LessonDragProvider>;
@@ -350,6 +337,7 @@ function ComicChallenge({ page, attempt, onAttempt, cue, portrait }: ComicChalle
   const requestRound = page.rounds[0];
   const requestLine = { en: requestRound.solution.map(i => requestRound.bank[i]).join(" "), pt: requestRound.translation };
   const firstIncorrect = placed.findIndex((word, index) => word !== round.solution[index]);
+  const hint = round.choice ? round.solution[0] : round.solution[placed.length];
   const translation = round.translations?.[firstIncorrect === -1 ? placed.length : firstIncorrect];
   const directions = round.choice ? "Escolha uma opção e toque em Conferir."
     : "Arraste as palavras ou toque nelas e depois no balão.";
@@ -403,9 +391,12 @@ function ComicChallenge({ page, attempt, onAttempt, cue, portrait }: ComicChalle
         </div>
         {round.choice ? <div className="fd1-words fd2-tray" data-choice role="group" aria-label="Escolhas do desafio" lang="en">
           {round.bank.map((choice, index) => <button type="button" key={choice} className="fd1-word"
-            aria-pressed={placed[0] === index} onClick={() => edit([index])}>{choice}</button>)}
+            data-fd-hint-choice={`word-${index}`} aria-pressed={placed[0] === index} onClick={() => edit([index])}>{choice}</button>)}
         </div> : <WordTray words={round.bank} order={round.order ?? round.bank.map((_, i) => i)} placed={placed}/>}
-        <ChallengeActions placed={placed} full={full} onCheck={check} onEdit={edit} showEditing={!round.choice}/>
+        <ChallengeControls className="fd2-check-actions" ready={full} canEdit={placed.length > 0}
+          hint={{ piece: hint === undefined ? undefined : `word-${hint}`, needsUndo: !round.choice && firstIncorrect >= 0 }}
+          onUndo={round.choice ? undefined : () => edit(placed.slice(0, -1))}
+          onClear={round.choice ? undefined : () => edit([])} onCheck={check}/>
       </div>}
     </section>
   </LessonDragProvider>;

@@ -70,6 +70,53 @@ it.each([false, true])("returns to the main menu only when the learner confirms 
 });
 
 it.each([
+  ["close-the-door", "Can"],
+  ["the-comic-5", "Where"],
+  ["meet-leo-v2-challenge", "Nice to meet you."],
+  ["borrow-comic-v2-challenge", "you"],
+  ["see-you-tomorrow-v2-challenge", "Come with us!"],
+] as const)("hints the first actionable piece in %s without submitting it", (pageId, word) => {
+  localStorage.setItem(storage, JSON.stringify({ pageId, sound: false }));
+  act(() => root.render(createElement(FirstDay)));
+  expect(container.querySelector("[data-fd-hinted]")).toBeNull();
+  act(() => container.querySelector<HTMLButtonElement>(".fd-challenge-hint")!.click());
+  expect(container.querySelectorAll("[data-fd-hinted]")).toHaveLength(1);
+  expect(container.querySelector("[data-fd-hinted]")?.textContent).toBe(word);
+  expect(container.querySelector<HTMLButtonElement>(".fd1-challenge-next")?.disabled).toBe(true);
+  expect(container.querySelector(".fd-sequel-confirmation")).toBeNull();
+});
+
+it("moves the hint through page 12, supports undo and clear, and hints Ana’s reply", () => {
+  localStorage.setItem(storage, JSON.stringify({ pageId: "the-comic-5", sound: false }));
+  act(() => root.render(createElement(FirstDay)));
+  const button = (label: string) => [...container.querySelectorAll<HTMLButtonElement>("button")]
+    .find(item => item.textContent?.trim() === label)!;
+  const place = (word: string) => {
+    act(() => button(word).click());
+    act(() => container.querySelector('[data-lesson-drop="first-day-bubble"]')!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  };
+  const hint = () => act(() => button("Dica").click());
+  place("Where");
+  hint();
+  expect(container.querySelector("[data-fd-hinted]")?.textContent).toBe("is");
+  place("Here");
+  hint();
+  expect(container.querySelector(".fd-hint-correction")?.textContent).toBe("Desfaça o último para seguir a dica.");
+  act(() => button("Desfazer o último").click());
+  hint();
+  expect(container.querySelector("[data-fd-hinted]")?.textContent).toBe("is");
+  act(() => button("Limpar tudo").click());
+  hint();
+  expect(container.querySelector("[data-fd-hinted]")?.textContent).toBe("Where");
+  for (const word of ["Where", "is", "the", "comic?"]) place(word);
+  act(() => button("Conferir").click());
+  expect(container.querySelector(".fd1-caption")?.textContent).toContain("Ana aponta para o gibi num banco mais distante.");
+  hint();
+  expect(container.querySelector("[data-fd-hinted]")?.textContent).toBe("It’s there.");
+});
+
+it.each([
   ["the-comic-1", "dub-p08-intro", ".fd1-caption", "Rafael"],
   ["meet-leo-v2-explanation", "dub-p16-this-note", ".fd1-rule-note", "Ana"],
   ["borrow-comic-v2-strip", "dub-p20-permit-setup", "figcaption", "Léo"],
@@ -468,8 +515,8 @@ it("numbers the five court questions and unlocks completion only after the last 
   for (const word of ["I", "need", "to", "stay", "now."]) place(word);
   choose("Conferir");
   expectScene("caderno", "Rafael");
-  choose("Desfazer");
-  choose("Desfazer");
+  choose("Desfazer o último");
+  choose("Desfazer o último");
   place("leave");
   expect(container.querySelector(".fd1-balloon .fd1-translation")?.textContent).toBe("Preciso ir embora…");
   place("now.");
@@ -599,12 +646,12 @@ it("keeps the borrowing hints while the learner assembles, undoes and confirms t
 
   expect(hints()).toEqual(["Would", "your"]);
   expect(container.querySelectorAll("[data-lesson-drag-source]")).toHaveLength(6);
-  expect(button("Desfazer").disabled).toBe(true);
+  expect(button("Desfazer o último").disabled).toBe(true);
   place("you");
   expect(container.querySelector(".fd1-translation")?.textContent).toBe("Você…");
-  act(() => button("Desfazer").click());
+  act(() => button("Desfazer o último").click());
   expect(hints()).toEqual(["Would", "your"]);
-  expect(button("Desfazer").disabled).toBe(true);
+  expect(button("Desfazer o último").disabled).toBe(true);
 
   for (const word of ["you", "lend", "me", "comic", "today,", "Leo?"]) place(word);
   expect(container.querySelector(".fd1-translation")?.textContent).toBe("Você me emprestaria seu gibi hoje, Léo?");

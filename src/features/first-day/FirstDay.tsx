@@ -23,6 +23,7 @@ import { getSequelSteps } from "./sequel-content";
 import { ChapterOpening, LessonEnding } from "./PartTwoOpening";
 import { FirstDayAudioChoice } from "./FirstDayAudioChoice";
 import { FirstDayProgressReset } from "./FirstDayProgressReset";
+import { ChallengeControls } from "./ChallengeControls";
 import { FirstDragTutorial, StoryPanel } from "./StoryPanel";
 import { StoryTips } from "./StoryTips";
 import { DubbedText, ReadAlongContext, ReadAlongText } from "./ReadAlongText";
@@ -372,7 +373,6 @@ function ChallengeMoment({ page, attempt, onAttempt, cue, voice, cleanReading }:
   voice?: VoicePlayer;
   cleanReading: boolean;
 }) {
-  const [reset, setReset] = useState(0);
   const { placed, result } = attempt;
   const full = placed.length === page.words.length;
   const solved = result === "correct";
@@ -392,13 +392,7 @@ function ChallengeMoment({ page, attempt, onAttempt, cue, voice, cleanReading }:
     if (!correct || !voice) cue(correct ? "success" : "retry");
   }
 
-  function clear() {
-    voice?.stop();
-    onAttempt(emptyAttempt);
-    setReset(previous => previous + 1);
-  }
-
-  return <LessonDragProvider key={reset} onDrop={item => place(item.value)}
+  return <LessonDragProvider onDrop={item => place(item.value)}
     onSelect={voice ? item => voice.play([wordVoices[page.words[Number(item.value)]]]) : undefined}>
     <section className="fd1-story" data-kind="challenge" data-complete={solved} aria-label="Pedido sem pistas">
       <StoryPanel page={page} portrait={cleanReading} expanded={placed.length > 0}>
@@ -410,10 +404,10 @@ function ChallengeMoment({ page, attempt, onAttempt, cue, voice, cleanReading }:
           <p className="fd1-guidance" role="status" data-result={result}>{result === "incorrect"
             ? "Comece pelo pedido, depois a ação. Limpe e tente de novo." : "Monte a frase e toque em Conferir."}</p>
           <WordStrip words={page.words} order={page.order} placed={placed} />
-          <div className="fd1-check-actions">
-            <button type="button" onClick={clear} disabled={!placed.length}>Limpar</button>
-            <button type="button" onClick={check} disabled={!full || Boolean(result)}>Conferir <Check size={13} aria-hidden="true" /></button>
-          </div>
+          <ChallengeControls ready={full && !result} canEdit={placed.length > 0}
+            hint={{ piece: !full ? `word-${placed.length}` : undefined, needsUndo: firstMistake >= 0 }}
+            onUndo={() => onAttempt({ placed: placed.slice(0, -1) })}
+            onClear={() => onAttempt(emptyAttempt)} onCheck={check}/>
         </div>}
     </section>
   </LessonDragProvider>;

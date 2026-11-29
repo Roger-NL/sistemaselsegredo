@@ -28,7 +28,7 @@ html body .lo-app.fd[data-lesson-theme][data-fd-edition] {
   height: 100dvh;
   padding: env(safe-area-inset-top, 0px) 0 0;
   color: var(--fd1-ink);
-  background: linear-gradient(rgb(255 252 245 / 88%), rgb(255 252 245 / 88%)), url("./manga-paper.webp") center top / cover;
+  background: linear-gradient(rgb(255 249 236 / 75%), rgb(255 249 236 / 80%)), url("./manga-paper.webp") center top / cover;
 }
 html body .lo-app.fd[data-lesson-theme][data-fd-edition][data-first-day-page="close-the-door"] {
   --fd1-next-width: clamp(184px, 15.5vw, 258px);

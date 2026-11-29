@@ -345,17 +345,6 @@ html body .lo-app.fd[data-fd-comic] .fd1-nav > button:disabled .br-button-face {
 .fd[data-fd-comic] .fd2-partial-request .fd2-check-actions { grid-area: 2 / 2; }
 .fd[data-fd-comic] .fd2-partial-request .fd2-check-actions button { min-height: 44px; }
 .fd2-request-glossary { color: #35675a; font-size: .88em; }
-.fd2-request-hint {
-  justify-self: start;
-  min-height: 32px;
-  border: 0;
-  padding: 0;
-  color: #2c6355;
-  background: transparent;
-  font: 700 .88em var(--comic-body);
-  text-decoration: underline;
-  cursor: pointer;
-}
 .fd[data-fd-comic] .fd2-story > .fd2-request-solved {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
