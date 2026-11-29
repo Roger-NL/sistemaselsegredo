@@ -9,6 +9,8 @@ import type { FirstDayVoiceClip } from "@/features/first-day/narration";
 
 const play = vi.hoisted(() => vi.fn());
 const playScene = vi.hoisted(() => vi.fn());
+const replace = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 vi.mock("@/features/first-day/useFirstDayNarration", () => ({
   useFirstDayNarration: () => ({ play, playScene, pause: vi.fn(), stop: vi.fn(), playing: null, readAlong,
     gate, resume: vi.fn(), readProgress: () => 0 }),
@@ -39,6 +41,7 @@ beforeEach(() => {
   gate = null;
   play.mockClear();
   playScene.mockClear();
+  replace.mockClear();
 });
 
 afterEach(() => {
@@ -47,6 +50,23 @@ afterEach(() => {
   localStorage.removeItem(storage);
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it.each([false, true])("returns to the main menu only when the learner confirms a full reset (%s)", all => {
+  localStorage.setItem(storage, JSON.stringify({ pageId: null, sound: false, counts: { "ask-to-sit": 5 } }));
+  act(() => root.render(createElement(FirstDay)));
+  const dialog = container.querySelector<HTMLDialogElement>("#fd-progress-reset")!;
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+  act(() => container.querySelector<HTMLButtonElement>('[aria-label="Reiniciar progresso"]')!.click());
+  expect(dialog.open).toBe(true);
+  act(() => dialog.querySelector<HTMLInputElement>(all ? ".fd-reset-option-all input" : "label:nth-of-type(2) input")!.click());
+  expect(replace).not.toHaveBeenCalled();
+  act(() => dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+  expect(dialog.open).toBe(false);
+  expect(JSON.parse(localStorage.getItem(storage)!).counts).toEqual(all ? {} : { "ask-to-sit": 5 });
+  if (all) expect(replace).toHaveBeenCalledExactlyOnceWith("/");
+  else expect(replace).not.toHaveBeenCalled();
 });
 
 it.each([

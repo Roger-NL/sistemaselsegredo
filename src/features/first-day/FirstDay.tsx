@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Fragment, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Check, GripVertical, ArrowUp, ListMusic, Lock, LockOpen, MoreHorizontal, Pause, RotateCcw, Volume2, X } from "lucide-react";
@@ -419,6 +420,7 @@ function ChallengeMoment({ page, attempt, onAttempt, cue, voice, cleanReading }:
 }
 
 export function FirstDay() {
+  const router = useRouter();
   const [progress] = useState(createFirstDayProgressStore);
   const [imageCache] = useState(createFirstDayArtCache);
   const [artStatus, setArtStatus] = useState<"loading" | "retry" | null>(null);
@@ -442,7 +444,7 @@ export function FirstDay() {
   const tutorialAudio = tutorial ? dubTutorial[tutorial] ?? (panel?.audio ? [panel.audio] : []) : [];
   const replayLabel = tutorial === "language" || tutorial === "arrival" ? "Ouvir esta página" : "Ouvir instrução";
   const [changingAudio, setChangingAudio] = useState(false);
-  const [resetNotice, setResetNotice] = useState<FirstDayResetTarget | null>(null);
+  const [resetNotice, setResetNotice] = useState<Exclude<FirstDayResetTarget, "all"> | null>(null);
   const editionPortrait = useSyncExternalStore(subscribeToPartOnePortrait, readPartOnePortrait, () => false);
   const audioMode = useRef<HTMLButtonElement>(null);
   const resetDialog = useRef<HTMLDialogElement>(null);
@@ -667,6 +669,10 @@ export function FirstDay() {
     speech.stop();
     paperSound.stop();
     progress.update(previous => resetFirstDayProgress(previous, target));
+    if (target === "all") {
+      router.replace("/");
+      return;
+    }
     setResetNotice(target);
   }
 
@@ -960,7 +966,7 @@ export function FirstDay() {
             offset={wordCount(coverCopy.title) + wordCount(coverCopy.subtitle.slice(0, index).join(" "))}/>
         </span>)}</p>
         <output aria-live="polite">{resetNotice !== null && <span className="fd-reset-status">
-          <Check size={16} aria-hidden="true" /> {resetNotice === "all" ? "Progresso reiniciado." : `Parte ${resetNotice} reiniciada.`}
+          <Check size={16} aria-hidden="true" /> Parte {resetNotice} reiniciada.
         </span>}</output>
       </div>
       <div className="fd-cover-controls">
