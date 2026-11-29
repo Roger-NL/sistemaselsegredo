@@ -150,16 +150,19 @@ export const sequelPages: readonly SequelPage[] = [
     panels: [
       {
         context: "Ana apresenta Rafael", line: { en: "This is Rafael.", pt: "Esse é o Rafael." },
+        focus: "This is",
         narrator: "Ana olha para Léo e indica Rafael.",
         art: studyArt(3, "tirinha-this-is-rafael", "Ana olha para Léo e indica Rafael à mesa da cafeteria."),
       },
       {
         context: "Ana apresenta Léo", line: { en: "Rafael, this is Leo.", pt: "Rafael, esse é o Léo." },
+        focus: "this is",
         narrator: "Agora Ana fala com Rafael e apresenta Léo.",
         art: studyArt(3, "tirinha-this-is-leo", "Ana olha para Rafael e indica Léo à mesa da cafeteria."),
       },
       {
         context: "Ana usa “Meet”", line: { en: "Leo, meet Rafael.", pt: "Léo, conheça o Rafael." },
+        focus: "meet",
         narrator: "Ana convida Léo a conhecer Rafael.",
         art: studyArt(3, "tirinha-meet-rafael", "Ana fala com Léo. Rafael sorri e leva a mão ao peito."),
       },

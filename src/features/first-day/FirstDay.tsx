@@ -838,6 +838,7 @@ export function FirstDay() {
     data-fd-challenge={comic?.kind === "Desafio" && !lessonFinished || undefined}
     data-fd-challenge-theme={activeChallenge ? "" : undefined}
     data-fd-explanation={explanation ? "" : undefined}
+    data-fd-fit-study={studyPage && (explanation || page.part !== 1) ? "" : undefined}
     data-fd-study={studyPage ? "" : undefined} data-fd-mobile-header={mobileHeader || undefined}
     data-ui-sound-scope="local" data-first-day-part={page?.part}
     data-first-day-page={tutorial ? "tutorial" : lessonFinished ? "finished" : chapterOpening ? page?.id.replace(/-1$/, "-opening") : page?.id ?? "cover"}>

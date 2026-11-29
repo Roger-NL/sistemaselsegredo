@@ -96,12 +96,16 @@ function Assembly({ words, placed, slots, translation, prefix, speaker }: {
   </DropTarget>;
 }
 
-function StudyCaption({ children, translation, note }: { children: ReactNode; translation: string; note?: ReactNode }) {
-  return <div className="fd1-study-caption">
+function StudyCaption({ children, translation, note, context, strip = false }: {
+  children: ReactNode; translation: string; note?: ReactNode; context?: string; strip?: boolean;
+}) {
+  const Caption = strip ? "figcaption" : "div";
+  return <Caption className="fd1-study-caption">
+    {context && <small className="fd1-rule-context" lang="pt-BR">{context}</small>}
     <span className="fd1-study-line" lang="en">{children}</span>
     <span className="fd1-study-translation" lang="pt-BR">{translation}</span>
-    {note && <p className="fd1-rule-note" lang="pt-BR">{note}</p>}
-  </div>;
+    {note && <p className={strip ? "fd1-study-narrator" : "fd1-rule-note"} lang="pt-BR">{note}</p>}
+  </Caption>;
 }
 
 function SpokenLine({ line, track }: { line: Bilingual; track?: FirstDayVoiceClip }) {
@@ -181,14 +185,13 @@ function ComicActionMoment({ page, count, onPlace, cue, portrait }: Omit<Props, 
 
 export function ComicStrip({ page }: { page: Pick<Extract<PartTwoPage, { kind: "Tirinha" }>, "id" | "title" | "panels"> }) {
   const study = dubPage(page.id)?.study;
-  return <section className="fd-examples fd1-strip" aria-label={page.title}>
+  return <section className="fd-examples fd1-strip" data-fd-dubbed-strip="" aria-label={page.title}>
     {page.panels.map((panel, index) => <figure key={panel.line.en} className="fd1-study-panel">
       <StudyArt {...panel.art} strip/>
-      <figcaption>
-        {panel.context && <span className="fd1-study-label" lang="pt-BR">{panel.context}</span>}
-        <StudyCaption translation={panel.line.pt}><StudyWords text={panel.line.en} focus={panel.focus} track={study?.[index * 2 + 1]}/></StudyCaption>
-        {panel.narrator && <p className="fd1-study-narrator" lang="pt-BR"><DubbedText track={study?.[index * 2]} text={panel.narrator}/></p>}
-      </figcaption>
+      <StudyCaption strip context={panel.context} translation={panel.line.pt}
+        note={panel.narrator && <DubbedText track={study?.[index * 2]} text={panel.narrator}/>}>
+        <StudyWords text={panel.line.en} focus={panel.focus} track={study?.[index * 2 + 1]}/>
+      </StudyCaption>
     </figure>)}
   </section>;
 }
