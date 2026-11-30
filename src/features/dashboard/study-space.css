@@ -1,0 +1,263 @@
+.study-space {
+  margin:24px var(--arc-gutter,clamp(24px,4.445vw,64px)) 0;
+  padding-top:18px;
+  border-top:1px solid #dfbbc345;
+  color:#fff4ec;
+}
+.dashboard .study-space h2 {
+  margin:0 0 13px;
+  font:600 26px/1.15 var(--comic-body,"BasedSpeak Barlow",Arial,sans-serif);
+  letter-spacing:-.6px;
+}
+.study-space-links {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  background:var(--arc-dark-surface),#332730;
+  border:1px solid #e8bdc73b;
+  border-radius:9px;
+  box-shadow:var(--arc-dark-shadow);
+}
+.study-space-link {
+  display:grid;
+  grid-template-columns:42px minmax(0,1fr) auto;
+  align-items:center;
+  gap:15px;
+  min-width:0;
+  min-height:112px;
+  padding:19px 20px 20px;
+}
+.study-space-link + .study-space-link {border-left:1px solid #e8bdc735}
+.study-space-link:focus-visible,.study-return:focus-visible {outline:2px solid #ffd17e;outline-offset:3px}
+.study-space-icon {
+  display:grid;
+  place-items:center;
+  width:42px;
+  height:42px;
+  background:radial-gradient(circle at 28% 15%, #f9c3871e, transparent 75%),#44313a;
+  color:#f9d8ab;
+  border-radius:10px;
+  box-shadow:inset 0 1px 0 #ffe8cd14;
+}
+.dashboard .study-space-copy h3 {margin:0 0 5px;font:600 24px/1.1 var(--comic-body,"BasedSpeak Barlow",Arial,sans-serif);letter-spacing:-.55px;color:#fff3e8}
+.dashboard .study-space-copy p {margin:0;max-width:350px;font-size:16px;line-height:1.35;color:#e5d4da}
+.study-space-status {display:block;color:#f7d49a;font-size:14px;line-height:1.2}
+.study-space-status::before {content:"";display:inline-block;width:4px;height:4px;background:currentColor;border-radius:50%;margin:0 5px 3px 0}
+.study-space-action {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  min-height:42px;
+  padding:9px 12px;
+  border:1px solid #dab28374;
+  border-radius:8px;
+  background:var(--arc-dark-surface);
+  box-shadow:var(--arc-dark-shadow);
+  color:#ffe7b9;
+  font-size:16px;
+  font-weight:600;
+  line-height:1.18;
+  transition:background-color var(--arc-control-ease),border-color var(--arc-control-ease),transform var(--arc-control-ease);
+}
+.study-space-link:active .study-space-action {transform:translateY(1px)}
+.study-space-chevron {display:none}
+@media (hover:hover) and (pointer:fine) {
+  .study-space-link:hover .study-space-action {background-color:#6a495057;border-color:#e8bd8da6}
+}
+@media (min-width:768px) and (max-width:1050px) {
+  .study-space-link {grid-template-columns:36px 1fr;gap:8px 12px}
+  .study-space-action {grid-column:2;justify-self:start}
+}
+
+.study-agenda-host {display:contents}
+html body .dashboard .study-agenda {
+  --agenda-padding:32px;
+  width:min(760px,calc(100% - 32px));
+  max-height:calc(100dvh - 32px);
+  margin:auto;
+  inset:0;
+  height:fit-content;
+  padding:var(--agenda-padding);
+  box-sizing:border-box;
+  border:1px solid #ccbcb4;
+  border-radius:14px;
+  background:#fff8ef;
+  color:#352a32;
+  font:400 16px/1.35 var(--comic-body,"BasedSpeak Barlow",Arial,sans-serif);
+  box-shadow:0 24px 72px #180e1b50;
+  overscroll-behavior:contain;
+}
+.dashboard-arc .study-agenda::backdrop {background:#170f1cb8;backdrop-filter:none}
+.dashboard .study-agenda > header {display:flex;align-items:center;justify-content:space-between;margin:0 0 8px;padding:0}
+.dashboard .study-agenda h2 {margin:0;color:#352a32;font:600 clamp(30px,4vw,38px)/1.12 var(--comic-body,"BasedSpeak Barlow",Arial,sans-serif);letter-spacing:-1.35px}
+.dashboard .study-agenda > p {color:#62535a;margin:0;font-size:16px;line-height:1.36}
+.dashboard .study-agenda .dashboard-icon-button,.dashboard .study-agenda .live-class-month button {
+  appearance:none;
+  background:transparent;
+  color:#352a32;
+  width:44px;
+  height:44px;
+  min-width:44px;
+  border:1px solid #d8c8bb;
+  border-radius:50%;
+  display:grid;
+  place-items:center;
+}
+.dashboard .study-agenda button:focus-visible {outline:2px solid #6d455b;outline-offset:2px}
+.study-agenda .live-class-picker {display:grid;grid-template-columns:1.05fr 1fr;gap:26px;margin:18px 0}
+.study-agenda .live-class-calendar,.study-agenda .live-class-slots {min-width:0}
+.study-agenda .live-class-slots {border-left:1px solid #d8cac0;padding-left:23px}
+.study-agenda .live-class-month {margin:0}
+.study-agenda .live-class-month strong {font-size:19px;font-weight:600}
+.study-agenda .live-class-days {gap:0;align-items:center;justify-items:center}
+.study-agenda .live-class-days > span {color:#73666c;font:500 13px/1 var(--comic-body,"BasedSpeak Barlow",Arial,sans-serif);padding:6px 0}
+.study-agenda .live-class-days button {
+  position:relative;
+  isolation:isolate;
+  width:100%;
+  height:44px;
+  color:#3e3138;
+  border:0;
+  border-radius:5px;
+  background:none;
+  box-shadow:none;
+  font-weight:500;
+}
+.study-agenda .live-class-days button:enabled::before {
+  content:"";position:absolute;z-index:-1;inset:50% auto auto 50%;width:32px;height:32px;
+  transform:translate(-50%,-50%);background:#ede2d6;border-radius:50%;
+}
+.study-agenda .live-class-days button:disabled {opacity:1;color:#8b817a}
+.study-agenda .live-class-days button[aria-pressed=true]:enabled {background:transparent;color:#fff8ec;box-shadow:none}
+.study-agenda .live-class-days button[aria-pressed=true]:enabled::before {background:#4b3444}
+.study-agenda .live-class-slot-heading h3 {color:#3c3038;margin:6px 0;font:600 18px/1.2 var(--comic-body,"BasedSpeak Barlow",Arial,sans-serif)}
+.study-agenda .live-class-slot-heading .live-class-timezone {display:flex;align-items:center;gap:5px;color:#6c5964;margin:0 0 12px}
+.study-agenda .live-class-times {grid-template-columns:repeat(3,minmax(0,1fr))}
+.study-agenda .live-class-times button {color:#3d3039;border:1px solid #d3c2b5;border-radius:8px;background:linear-gradient(155deg,#fffefa,#f7efe6)}
+.study-agenda .live-class-times button[aria-pressed=true]:enabled {color:#382a32;background:linear-gradient(155deg,#fff1cf,#eddbb7);border-color:#b59a7c;box-shadow:inset 0 1px 0 #fffdf6a1}
+.study-agenda .live-class-times button[aria-pressed=true]::before {content:"✓";margin-right:3px}
+.study-agenda .live-class-choice {background:transparent;padding:12px 0 0;border-top:1px solid #dfd1c4;border-radius:0;color:#594651;margin-top:15px}
+.study-agenda .live-class-choice strong {font-weight:600}
+.dashboard-arc .study-agenda > footer {position:static;display:flex;flex-direction:row;align-items:center;gap:24px;justify-content:space-between;padding:16px 0 0;border-top:1px solid #dfd1c4;background:transparent;margin:0}
+.dashboard-arc .study-agenda > footer > small {order:-1;max-width:29ch;color:#76666a}
+.dashboard .study-agenda footer .dashboard-primary,.dashboard .study-conversations .dashboard-primary {
+  margin:0;
+  width:auto;
+  min-height:44px;
+  padding:0 19px;
+  background:var(--arc-gold-surface);
+  color:var(--arc-gold-ink);
+  border:1px solid var(--arc-gold-edge);
+  border-radius:24px;
+  box-shadow:var(--arc-gold-shadow);
+  font-size:16px!important;
+  line-height:1.2;
+  font-weight:600;
+  letter-spacing:-.012em;
+  transition:transform var(--arc-control-ease),box-shadow var(--arc-control-ease);
+}
+.dashboard .study-agenda footer .dashboard-primary:enabled:active,
+.dashboard .study-conversations .dashboard-primary:enabled:active {transform:translateY(1px)}
+@media (hover:hover) and (pointer:fine) {
+  .dashboard .study-agenda footer .dashboard-primary:enabled:hover,
+  .dashboard .study-conversations .dashboard-primary:enabled:hover {background:var(--arc-gold-surface-hover)}
+}
+.study-agenda footer button:disabled,.study-conversations .dashboard-primary:disabled {opacity:.66;cursor:not-allowed}
+.study-agenda-summary {display:grid;gap:12px;margin-top:18px}
+.study-agenda-summary .live-class-title {font-size:22px;font-weight:600}
+.study-agenda-summary p,.study-agenda-summary .live-class-booking,.study-agenda .study-workspace-message p {margin:0}
+.study-agenda-summary .live-class-booking {display:grid;gap:6px}
+.study-agenda-summary .live-class-booking small {color:#65545d}
+.study-agenda-summary a,.study-agenda-summary button,.study-workspace-message button {text-decoration:underline;text-underline-offset:.18em}
+.dashboard .study-agenda-summary > footer .dashboard-primary {text-decoration:none}
+.study-workspace-message {padding-block:12px}
+
+.dashboard .study-conversations {width:min(calc(100% - 2 * clamp(20px,4.45vw,64px)),1192px);margin:0 auto;padding:24px 0 44px;color:#fff3ed}
+.study-return {display:inline-flex;align-items:center;gap:9px;min-height:44px;font-size:16px;color:#ecdde1}
+.dashboard .study-conversations .student-section {padding-top:15px}
+.dashboard .study-conversations .student-section-heading {margin:0 0 5px}
+.dashboard .study-conversations .student-section-heading h2,.dashboard .study-conversations > h2 {
+  margin:0;font:600 clamp(30px,3.6vw,48px)/1.1 var(--comic-body,"BasedSpeak Barlow",Arial,sans-serif);
+  letter-spacing:-.04em;color:#fff3ed;
+}
+.dashboard .study-conversations .student-contact-intro {color:#e0cfd6;font-size:17px;margin:10px 0 32px}
+.dashboard .study-conversations .student-contact-grid {display:grid;grid-template-columns:minmax(190px,24%) 1fr;gap:0;padding-top:26px;border:0;border-top:1px solid #65505f;border-radius:0;background:transparent;box-shadow:none;overflow:visible}
+.dashboard .study-conversations .student-conversations {background:transparent;border:0;border-right:1px solid #614b59;padding:0 22px 0 0}
+.dashboard .study-conversations .student-conversations h3 {font:600 18px/1.2 var(--comic-body,"BasedSpeak Barlow",Arial,sans-serif);letter-spacing:0;margin:28px 0 8px}
+.dashboard .study-conversations .student-conversations button {border:1px solid #ce95a350;background:var(--arc-dark-surface),#372931;color:#f5e5df;border-radius:8px;box-shadow:var(--arc-dark-shadow)}
+.dashboard .study-conversations .student-conversations button[aria-pressed=true] {color:#ffdea0;background:var(--arc-dark-surface),#49343f;border-color:#c59a85a1}
+.dashboard .study-conversations .student-conversations :is(button strong,button span,button time) {font-size:14px}
+.dashboard .study-conversations .student-conversations button time {color:#d6c5ce}
+.dashboard .study-conversations h2[tabindex="-1"]:focus {outline:none}
+.dashboard .study-conversations .student-compose {background:none;padding:0 0 0 clamp(20px,3vw,44px)}
+.dashboard .study-conversations .student-compose h3 {font:600 clamp(22px,2.4vw,30px)/1.16 var(--comic-body,"BasedSpeak Barlow",Arial,sans-serif);letter-spacing:-.025em;color:#fff3ed}
+.dashboard .study-conversations .student-thread-heading span {color:#ffda98;font-size:16px;font-weight:500}
+.dashboard .study-conversations .student-compose label {font-size:16px;font-weight:600;align-items:stretch;color:#f9ece8}
+.dashboard .study-conversations .student-compose :is(textarea,input) {border:1px solid #947989;border-radius:6px;background:#332630;color:#fff3ed;font:400 16px/1.4 var(--comic-body,"BasedSpeak Barlow",Arial,sans-serif)}
+.dashboard .study-conversations .student-compose-actions {align-items:center}
+.dashboard .study-conversations .student-compose-actions > span,.dashboard .study-conversations .student-messages time,.dashboard .study-conversations .student-small {color:#cdbac5}
+.dashboard .study-conversations .student-compose-actions > span {font-size:14px}
+.dashboard .study-conversations .student-messages {gap:10px;margin:16px 0}
+.dashboard .study-conversations .student-messages li {background:#47323e;border:0;border-left:3px solid #b6906e;border-radius:0 7px 7px 0;padding:12px 15px;color:#fff3ed}
+.dashboard .study-conversations .student-messages li[data-author="manager"] {background:#3a313c;border-left-color:#ffda95}
+.dashboard .study-conversations .student-messages strong {font-size:15px;color:#f3ded7}
+.dashboard .study-conversations .student-messages li[data-author="manager"] strong {color:#ffdc9d}
+.dashboard .study-conversations .student-messages p {font-size:17px;line-height:1.38;margin-top:4px}
+.dashboard .study-conversations .student-sent {color:#ffde9e}
+
+@media (max-width:767px) {
+  .study-space {margin:21px 20px 0;padding-top:16px;border-color:#554450}
+  .dashboard .study-space h2 {margin-bottom:10px;font-size:22px;letter-spacing:-.55px}
+  .study-space-links {gap:9px;border:0;border-radius:0;background:none}
+  .study-space-links {box-shadow:none}
+  .study-space-link,.study-space-link + .study-space-link {display:flex;min-height:52px;gap:6px;padding:8px 10px;border:1px solid #e8bdc73b;background:var(--arc-dark-surface),#332832;border-radius:11px;box-shadow:var(--arc-dark-shadow);transition:background-color var(--arc-control-ease),border-color var(--arc-control-ease)}
+  .study-space-link:active,.study-space-link + .study-space-link:active {background-color:#493443;border-color:#d9aa9d78}
+  .study-space-icon {display:inline-flex;width:18px;height:18px;background:none;border-radius:0;box-shadow:none}
+  .study-space-icon svg {width:18px;height:18px}
+  .dashboard .study-space-copy h3 {font-size:15.5px;line-height:1.13;font-weight:500;letter-spacing:0;margin:0}
+  .dashboard .study-space-copy p,.study-space-action {display:none}
+  .study-space-status {margin-top:2px;font-weight:500;font-size:12.5px;line-height:1.14}
+  .study-space-chevron {display:block;margin-left:auto;flex:none;color:#d3bfbf}
+  html body .dashboard-arc dialog.study-agenda[open].live-class-dialog {
+    --agenda-padding:20px;
+    inset:auto auto calc(100% - var(--visible-top,0px) - var(--visible-height,100dvh)) var(--visible-left,0px);
+    margin:0;
+    width:var(--visible-width,100%);
+    max-width:none;
+    max-height:calc(var(--visible-height,100dvh) - 12px);
+    padding:0 20px max(14px,env(safe-area-inset-bottom));
+    border-radius:23px 23px 0 0;
+    border-width:1px 0 0;
+  }
+  .study-agenda::before {content:"";display:block;width:35px;height:4px;background:#bdaeac;border-radius:4px;margin:8px auto}
+  .dashboard .study-agenda > header {margin:0}
+  .dashboard .study-agenda h2 {font-size:29px;letter-spacing:-1.1px}
+  .study-agenda .live-class-picker {display:block;margin:7px 0 10px}
+  .study-agenda .live-class-slots {margin-top:7px;border:0;border-top:1px solid #ddcfc1;padding:10px 0 0}
+  .study-agenda .live-class-slot-heading {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px}
+  .study-agenda .live-class-slot-heading h3,.study-agenda .live-class-slot-heading .live-class-timezone {margin:0}
+  .study-agenda .live-class-slot-heading .live-class-timezone {font-size:13px!important}
+  .dashboard .study-agenda > p {font-size:15px}
+  .study-agenda .live-class-choice {margin:11px 0 0;font-size:14px}
+  .dashboard-arc .study-agenda > footer {display:block;border:0;padding:0}
+  .dashboard .study-agenda footer .dashboard-primary {width:100%}
+  .dashboard-arc .study-agenda > footer > small {display:none}
+  .dashboard .study-conversations {width:calc(100% - 40px);padding:8px 0 30px}
+  .dashboard .study-conversations .student-section {padding-top:17px}
+  .dashboard .study-conversations .student-contact-intro {display:none}
+  .dashboard .study-conversations .student-contact-grid {display:flex;flex-direction:column;margin-top:20px;padding-top:18px}
+  .dashboard .study-conversations .student-compose {padding:0;order:-1}
+  .dashboard .study-conversations .student-conversations {border:0;border-top:1px solid #65505f;margin-top:36px;padding:16px 0 0}
+  .dashboard .study-conversations .student-compose textarea {min-height:78px;height:78px}
+}
+@media (max-width:365px) {
+  .study-space-link,.study-space-link + .study-space-link {gap:4px;padding-inline:6px}
+  .study-space-status {font-size:12px}
+}
+@media (prefers-reduced-motion:reduce) {
+  .study-space-link,.study-space-link + .study-space-link,.study-space-action,
+  .dashboard .study-agenda footer .dashboard-primary,.dashboard .study-conversations .dashboard-primary {transition:none}
+  .study-space-link:active .study-space-action,
+  .dashboard .study-agenda footer .dashboard-primary:enabled:active,
+  .dashboard .study-conversations .dashboard-primary:enabled:active {transform:none}
+}

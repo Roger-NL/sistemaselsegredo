@@ -35,7 +35,8 @@ describe("real management data validation", () => {
   });
   it("uses the new curriculum and supports accent-insensitive filters", () => {
     const user = managementUser(identity, {}, { lessonSnapshot: accountLesson() });
-    expect(user.progress).toBe(100);
+    expect(user.progress).toBe(0);
+    expect(user.canBookLiveClass).toBe(true);
     expect(filterUsers([user], "julia", "active", "student")).toEqual([user]);
     expect(filterUsers([user], "example.com", "pending", "all")).toEqual([]);
   });

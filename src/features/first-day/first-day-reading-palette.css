@@ -1,0 +1,192 @@
+/* Reading surfaces share their paper and ink with the dashboard frame.
+   Keep these tokens inside the lesson body, clear of the navigation. */
+.fd[data-fd-edition] .fd1-page > :is(.fd1-heading, .fd-workspace) {
+  --fd1-ink: var(--fd-text);
+  --fd1-paper: var(--fd-paper);
+  --fd1-narration-paper: var(--fd-note);
+  --fd1-gold: var(--fd-action);
+  --fd1-teal: var(--fd-note-edge);
+  --fd1-selection-paper: #eddae3;
+  --fd-challenge-paper: var(--fd-note);
+  --fd-challenge-ink: var(--fd-text);
+  --fd-challenge-word: var(--fd-paper);
+  --fd-challenge-border: var(--fd-panel-line);
+  --fd-challenge-shadow: var(--fd-bubble-line);
+  --fd-challenge-mint: #e9d7e2;
+  --fd-challenge-amber: #ffe3b0;
+  --fd-challenge-coral: #f3ccbd;
+  color: var(--fd-text);
+}
+
+.lo-app.fd[data-fd-edition] .fd1-page {
+  & .fd1-heading {
+    border-color: var(--fd-panel-line);
+  }
+
+  & .fd1-headline h1 {
+    color: var(--fd-text);
+    text-shadow: none;
+  }
+
+  & .fd1-chair {
+    --fd-art-mask: none;
+    border-color: var(--fd-panel-line);
+    border-radius: 2px;
+    outline: 1px solid color-mix(in srgb, var(--fd-panel-line) 55%, transparent);
+  }
+
+  & .fd1-illustration {
+    --fd-art-mask: linear-gradient(var(--fd-art-fade-direction, to bottom),
+      transparent, #000 10px, #000 calc(100% - 7px), transparent);
+  }
+
+  & .fd1-heading > .fd1-caption-paper:has(> p:not(:empty)) {
+    color: var(--fd-note-ink);
+    background: var(--fd-note);
+    border-color: var(--fd-note-line);
+    border-inline-start-color: var(--fd-note-edge);
+    box-shadow: 0 1px 0 var(--fd-note-line);
+  }
+
+  & .fd1-caption-paper > p { color: var(--fd-note-ink); }
+
+  & .fd1-balloon-outline {
+    fill: var(--fd-bubble);
+    stroke: var(--fd-bubble-line);
+  }
+
+  & :is(.fd1-balloon .fd1-bubble-body, .fd1-slots) {
+    color: var(--fd-bubble-ink);
+  }
+
+  & :is(.fd1-balloon[data-balloon] .fd1-translation, .fd1-study-translation,
+    .fd1-tip li small, .fd2-completed-line > .fd1-translation,
+    .fd1-guided-controls .fd1-guidance, .fd2-instruction-help:not([data-result="incorrect"])) {
+    color: var(--fd-secondary-text);
+  }
+
+  & :is(.fd2-guided-context, .fd2-reply-balloon > small, .fd-sequel-spoken small,
+    .fd-sequel-prefilled, .fd1-rule-context, .fd1-door-reply-label > [role="status"]) {
+    color: var(--fd-secondary-text);
+  }
+
+  & .fd1-bubble-body[data-drop-available="true"] {
+    box-shadow: inset 0 0 0 3px var(--fd-note-edge);
+  }
+
+  & .fd1-bubble-body[data-lesson-drop-active="true"] {
+    background-color: color-mix(in srgb, var(--fd-action) 62%, transparent);
+  }
+
+  & .fd2-request-slot {
+    color: var(--fd-text);
+    border-color: var(--fd-note-edge);
+    background-color: var(--fd-note);
+  }
+
+  & .fd2-request-slot:not(:empty) { background-color: var(--fd-action); }
+  & .fd2-request-slot[data-lesson-drop-active="true"] { background-color: var(--fd1-selection-paper); }
+
+  & :is(.fd1-study-audio, .fd-inline-listen, .fd1-balloon .fd-speak-icon) {
+    border-color: var(--fd-frame-line);
+    background: var(--fd-audio-fill, #483641);
+    color: var(--fd-audio-ink, #ffe0a4);
+  }
+
+  & :is(.fd-inline-listen[aria-pressed="true"], [aria-pressed="true"] .fd1-study-audio,
+    [aria-pressed="true"] .fd-speak-icon) {
+    background: var(--fd-action);
+    color: var(--fd-text);
+  }
+
+  & .fd-workspace > :is(.fd1-rule, .fd1-strip) {
+    --study-ink: var(--fd-text);
+    --study-paper: var(--fd-paper);
+    --study-can: var(--fd-challenge-coral);
+    --study-person: var(--fd-challenge-mint);
+    --study-verb: var(--fd-action);
+  }
+
+  & :is(.fd1-study-panel, .fd1-study-caption) {
+    color: var(--fd-text);
+    background-color: var(--fd-paper);
+  }
+
+  & .fd1-study-panel { border-color: var(--fd-panel-line); }
+  & .fd1-study-label {
+    background: var(--fd-frame-secondary);
+    color: var(--fd-frame-text);
+    border-color: var(--fd-panel-line);
+  }
+
+  & .fd1-rule-piece[data-tone="context"] { background: var(--fd-note); }
+
+  & .fd1-study-caption > :is(.fd1-rule-note, .fd1-study-narrator) {
+    background: var(--fd-note);
+    border-color: var(--fd-note-line);
+    color: var(--fd-note-ink);
+  }
+
+  & .fd1-story-strip:not(.fd1-finished) { border-color: var(--fd-panel-line); }
+
+  & .fd1-word {
+    color: var(--fd-text);
+    background: var(--fd-paper);
+    border-color: var(--fd-panel-line);
+  }
+  & .fd1-word:not(:disabled) { box-shadow: 0 2px 0 var(--fd-panel-line); }
+
+  & :is(.fd1-challenge-controls, .fd2-challenge-controls, .fd-sequel-exercise)
+      .fd1-word:not(:disabled, .fd1-word-next, [aria-pressed="true"], [data-fd-hinted]) {
+    border-color: var(--fd-panel-line);
+    background: var(--fd-challenge-choice, var(--fd-paper));
+    color: var(--fd-text);
+    box-shadow: 0 2px 0 var(--fd-panel-line);
+  }
+
+  & .fd1-word.fd1-word-next,
+  & .fd1-word[data-fd-hinted] {
+    background: var(--fd-action);
+    outline-color: var(--fd-panel-line);
+  }
+  & .fd1-word[aria-pressed="true"] {
+    background: var(--fd1-selection-paper);
+    outline-color: var(--fd-note-edge);
+  }
+
+  & :is(.fd1-word, .fd1-check-actions button):focus-visible { outline-color: var(--fd-note-edge); }
+  & .fd1-check-actions button:disabled {
+    background: #eee5e7;
+    color: #695a63;
+    border-color: #bfaeb5;
+  }
+  & .fd1-check-actions .fd-challenge-hint:not(:disabled) {
+    color: var(--fd-text);
+    background: var(--fd-challenge-amber);
+  }
+
+  & :is(.fd1-door-reply, .fd2-solved, .fd2-request-solved, .fd-sequel-confirmation) {
+    color: var(--fd-text);
+    border-color: var(--fd-panel-line);
+    background: var(--fd1-selection-paper);
+  }
+
+  & :is(.fd2-solved, .fd2-request-solved) > strong { color: var(--fd-panel-line); }
+  & :is(.fd1-heading, .fd-workspace) [data-read-along-active] {
+    background: var(--fd-action);
+    color: var(--fd-text);
+  }
+  & .fd1-words [data-read-along-active] {
+    background: var(--fd-frame-secondary);
+    color: var(--fd-frame-text);
+  }
+}
+
+.lo-app.fd[data-fd-edition]:not([data-fd-study]) .fd1-page > .fd1-heading {
+  background-color: var(--fd-paper);
+}
+
+.fd[data-fd-edition] .fd-word-definition {
+  color: var(--fd-frame-text);
+  background: var(--fd-frame-secondary);
+}

@@ -6,26 +6,17 @@ const mocks = vi.hoisted(() => ({ cookie: undefined as string | undefined, verif
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => mocks.cookie ? { value: mocks.cookie } : undefined }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), redirect: (target: string) => { throw new Error(`REDIRECT:${target}`); } }));
 vi.mock("@/server/firebase", () => ({ getAdminAuth: () => ({ verifySessionCookie: mocks.verify }), getAdminDb: mocks.db }));
-vi.mock("@/features/landing/SignupForm", () => ({ SignupForm: ({ initialMode }: { initialMode: string }) => createElement("div", { "data-mode": initialMode }) }));
-vi.mock("@/features/dashboard/PublicDashboard", () => ({ PublicDashboard: () => createElement("main", { "data-catalog": "public" }) }));
+vi.mock("@/features/landing/SignupForm", () => ({ SignupForm: ({ initialMode, destination }: { initialMode: string; destination: string }) => createElement("div", { "data-mode": initialMode, "data-destination": destination }) }));
 
 import StartPage from "@/app/comecar/page";
 import HomePage from "@/app/page";
 
 beforeEach(() => { mocks.cookie = undefined; vi.clearAllMocks(); });
 
-describe("the public catalogue at the root", () => {
-  it("renders the public dashboard on the same URL without contacting Firebase", () => {
-    const html = renderToStaticMarkup(HomePage());
-    expect(html).toContain('data-catalog="public"');
-    expect(mocks.verify).not.toHaveBeenCalled();
-    expect(mocks.db).not.toHaveBeenCalled();
-  });
-
-  it("serves the same catalogue when a session cookie is present", () => {
-    const publicHtml = renderToStaticMarkup(HomePage());
-    mocks.cookie = "existing-session";
-    expect(renderToStaticMarkup(HomePage())).toBe(publicHtml);
+describe("the dashboard entry from the home URL", () => {
+  it.each([undefined, "existing-session"])("redirects to the dashboard without authenticating at the root, with session %s", cookie => {
+    mocks.cookie = cookie;
+    expect(HomePage).toThrow("REDIRECT:/dashboard");
     expect(mocks.verify).not.toHaveBeenCalled();
     expect(mocks.db).not.toHaveBeenCalled();
   });
@@ -41,6 +32,18 @@ describe("direct account entry", () => {
   it("offers sign-in for the explicit Entrar link", async () => {
     const html = renderToStaticMarkup(await StartPage({ searchParams: Promise.resolve({ modo: "entrar" }) }));
     expect(html).toContain('data-mode="login"');
+  });
+
+  it.each([
+    ["aula-ao-vivo", "/dashboard#aula-ao-vivo"],
+    ["/dashboard#contato", "/dashboard#contato"],
+    ["https://example.com", "/dashboard"],
+  ])("preserves only dashboard destinations across sign-in: %s", async (retorno, destination) => {
+    const searchParams = Promise.resolve({ modo: "entrar", retorno });
+    expect(renderToStaticMarkup(await StartPage({ searchParams }))).toContain(`data-destination="${destination}"`);
+    mocks.cookie = "verified-session";
+    mocks.verify.mockResolvedValueOnce({ uid: "student" });
+    await expect(StartPage({ searchParams })).rejects.toThrow(`REDIRECT:${destination}`);
   });
 
   it("skips registration only after verifying the existing session, including revocation", async () => {

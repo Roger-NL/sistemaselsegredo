@@ -1,10 +1,12 @@
 # Aula gratuita da cafeteria
 
-Implementada em 28/10/2026. No painel, Minha aula ao vivo aparece junto da conversa e do estudo, com atalho no menu compartilhado. A agenda é bloqueada até que a conta ativa ou pendente tenha as 24 práticas concluídas no snapshot de estudo salvo. O servidor deriva essa condição dos IDs válidos; não utiliza a porcentagem geral nem exige Premium, pagamento ou espera de sete dias.
+No painel, “Minha aula ao vivo” aparece no espaço de estudo e no menu. A conta ativa ou pendente pode solicitar sua aula após concluir os 36 fólios do First Day, com o progresso salvo na conta. Quem já havia conquistado o direito na aula anterior conserva o crédito. A navegação de teste pelo Percurso não conta como leitura concluída.
 
-**Antes dos primeiros convites:** Roger ainda precisa definir os dias e horários reais de atendimento. A oferta ampla abaixo é a configuração implementada, não uma confirmação de disponibilidade pessoal. Esta consolidação não alterou a agenda nem criou reservas.
+A agenda recebe pedidos de uma hora no mês atual e nos dois seguintes. O painel exibe o fuso de `LIVE_CLASS_TIMEZONE`, depois `GOOGLE_CALENDAR_TIMEZONE`, com `Europe/Lisbon` como padrão. Horas passadas e horas locais inexistentes na mudança de horário ficam fora.
 
-A agenda inicial oferece todos os dias e horários futuros, em intervalos de uma hora, no mês atual e nos dois seguintes. O fuso aparece explicitamente nas duas áreas: `LIVE_CLASS_TIMEZONE`, depois `GOOGLE_CALENDAR_TIMEZONE`, depois `Europe/Lisbon`. Horas locais inexistentes por mudança de horário são omitidas. A disponibilidade é a da agenda interna do BasedSpeak; não representa consulta ou sincronização com o Google Calendar.
+Para limitar os pedidos ao expediente, configure `LIVE_CLASS_WORKDAYS` (0 para domingo a 6 para sábado), `LIVE_CLASS_WORKDAY_START_HOUR` e `LIVE_CLASS_WORKDAY_END_HOUR` (fim exclusivo, até 24). Sem essa janela, a aplicação usa o expediente configurado em `GOOGLE_CALENDAR_WORKDAYS` e `GOOGLE_CALENDAR_WORKDAY_{START,END}_HOUR`, no fuso do professor. Sem nenhum expediente definido, a agenda interna aceita preferências de horário futuro para confirmação. Uma configuração parcial de expediente impede consultar horários.
+
+Quando o Google Calendar está conectado, a aplicação consulta os intervalos ocupados para montar a lista e verifica novamente a hora solicitada antes de criar o pedido. Uma falha nessa consulta interrompe a oferta. A ação do aluno grava somente a solicitação no BasedSpeak.
 
 O aluno escolhe dia/horário e solicita a aula. O pedido persistido aparece em ADM → Agenda, com aluno, e-mail, horário, fuso e status. A gestão pode confirmar e fornecer link HTTPS da sala, atualizar o link, cancelar com motivo ou registrar a aula como realizada após seu horário de término. Sem link, a interface orienta enviar instruções pelo contato existente. Nenhuma sala de vídeo é criada automaticamente, nem são enviados e-mails ou convites externos.
 
@@ -21,6 +23,6 @@ Rotas privadas, Node, região iad1:
 - `GET /api/admin/live-classes`: agenda real, exclusiva para manager ativo.
 - `POST /api/admin/live-classes` com `{ id, revision, decision, reason?, meetingUrl? }`: confirma, cancela ou conclui; mesma origem e autorização administrativa.
 
-As integrações antigas de agenda/pagamento continuam preservadas. As novas coleções tratam exclusivamente da aula gratuita da demo; não substituem reservas Premium históricas nem sincronizam bloqueios de outras agendas. A disponibilidade inicial ampla deve ser substituída pela disponibilidade real do professor quando ele definir seus horários.
+As coleções da aula gratuita e os registros Premium históricos continuam separados. A consulta de ocupação usa o calendário conectado do professor. A gestão dos pedidos da aula gratuita continua na ADM do BasedSpeak.
 
 Validação: 373 testes em 54 arquivos, lint e build de produção aprovados. Testes de elegibilidade, reservas/repetições, colisão, cancelamento/remarcação, confirmação, revisão, consumo do benefício e mudança de horário. QA com Firebase/Auth reais e rotas HTTP: 23/24 bloqueado, requisição direta recusada, 24/24 liberado, UID/origem inválidos recusados, aluno sem acesso à ADM, dois alunos concorrendo pelo mesmo horário com um vencedor, pedido visível na ADM, confirmação no aluno e liberação após cancelamento. Evidências locais em `output/live-class-qa/` (ignoradas pelo Git); identidades de QA são temporárias e removidas ao final. No Chrome, conferidos cartão bloqueado, agenda mobile, pedido enviado, recebimento na ADM e confirmação, em 1440×900, 390×844 e 320×568 sem overflow horizontal nos estados medidos.

@@ -3,8 +3,8 @@ import type { UserRecord } from "firebase-admin/auth";
 import type { LiveClassBooking } from "@/contracts/live-class";
 import { managementUser } from "@/server/management/service";
 import { filterJourney, journeyCounts, journeyStage } from "@/features/admin/student-journey";
-import { completeLessonSnapshot, lessonInput } from "./helpers/first-encounters-progress";
-import { encodeLessonAccountSnapshot } from "@/features/first-encounters/lesson-account-snapshot";
+import { savedFirstDay } from "./helpers/first-day-study";
+import { completeLessonSnapshot } from "./helpers/first-encounters-progress";
 const identity = { uid: "student", displayName: "Júlia", email: "julia@example.com", disabled: false, customClaims: {}, metadata: {} } as UserRecord;
 const fullStudy = completeLessonSnapshot();
 const booking = { id: "student", userId: "student", status: "confirmed", start: "2026-11-01T13:00:00Z", end: "2026-11-01T14:00:00Z", timezone: "Europe/Lisbon" } as LiveClassBooking;
@@ -18,10 +18,13 @@ describe("student follow-up grounded in saved account data", () => {
     expect(journeyStage(user({ lessonSnapshot: fullStudy }, "pending"))).toBe("ready");
     expect(journeyStage(user({ lessonSnapshot: fullStudy }, "suspended"))).toBe("inactive");
   });
-  it("tracks the new lesson without inheriting the retired ten-part conversation", () => {
-    const started = user({ lessonSnapshot: encodeLessonAccountSnapshot(lessonInput(10)) });
-    expect(started.conversation).toBeNull(); expect(started.studyTotal).toBe(49);
-    expect(started.progress).toBe(39); expect(journeyStage(started)).toBe("study");
+  it("counts the First Day exercises stored for the account independently of historical metrics", () => {
+    const started = managementUser(identity, { accountStatus: "active" }, {}, null, { snapshot: savedFirstDay(4) });
+    expect(started.conversation).toBeNull();
+    expect(started.studyTotal).toBe(36);
+    expect(started.studyCompleted).toBe(35);
+    expect(started.progress).toBe(97);
+    expect(journeyStage(started)).toBe("study");
     const legacy = user({ demoSnapshot: "retired", studyCompleted: 24, demoPercent: 100 });
     expect(legacy.progress).toBe(0); expect(journeyStage(legacy)).toBe("not_started");
   });

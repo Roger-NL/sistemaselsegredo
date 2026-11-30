@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createHash } from 'node:crypto';
-import { google } from 'googleapis';
+import { auth as calendarAuth, calendar as createCalendar } from 'googleapis/build/src/apis/calendar';
 import { addMinutes, eachDayOfInterval, format, isAfter, isBefore, parseISO, startOfDay } from 'date-fns';
 import { fromZonedTime, toZonedTime } from 'date-fns-tz';
 import type { LiveSessionAvailabilitySlot, LiveSessionBooking, SchedulingCalendarDayItem } from '@/server/scheduling/types';
@@ -64,17 +64,17 @@ function parseServiceAccount() {
   }
 }
 
-function getCalendarClient() {
+function getCalendarClient(scopes = CALENDAR_SCOPE) {
   const serviceAccount = parseServiceAccount();
   if (!serviceAccount || !DEFAULT_CALENDAR_ID) return null;
 
-  const auth = new google.auth.JWT({
+  const auth = new calendarAuth.JWT({
     email: serviceAccount.client_email,
     key: serviceAccount.private_key,
-    scopes: CALENDAR_SCOPE,
+    scopes,
   });
 
-  return google.calendar({ version: 'v3', auth });
+  return createCalendar({ version: 'v3', auth });
 }
 
 export function getSchedulingTimezone() {
@@ -117,6 +117,22 @@ async function listBusyRanges(timeMin: string, timeMax: string): Promise<BusyRan
       } as BusyRange;
     })
     .filter((item): item is BusyRange => Boolean(item));
+}
+
+/** Read-only availability for the free class: no event details or writes. */
+export async function getTeacherBusyTimes(timeMin: string, timeMax: string) {
+  const calendar = getCalendarClient(['https://www.googleapis.com/auth/calendar.events.freebusy']);
+  if (!calendar) throw new Error('CALENDAR_NOT_CONFIGURED');
+  const { data } = await calendar.freebusy.query({
+    requestBody: { timeMin, timeMax, items: [{ id: DEFAULT_CALENDAR_ID }] },
+  });
+  const range = data.calendars?.[DEFAULT_CALENDAR_ID];
+  if (range?.errors?.length || !Array.isArray(range?.busy)) throw new Error('CALENDAR_AVAILABILITY_UNAVAILABLE');
+  return range.busy.map(({ start, end }) => {
+    const from = Date.parse(start ?? ''), until = Date.parse(end ?? '');
+    if (!Number.isFinite(from) || !Number.isFinite(until) || until <= from) throw new Error('INVALID_CALENDAR_INTERVAL');
+    return { from, until };
+  });
 }
 
 function makeZonedDate(day: Date, hour: number, minute: number) {

@@ -21,14 +21,14 @@ import VisualStudy from "@/app/dev/estudo-visual/page";
 
 beforeEach(() => vi.clearAllMocks());
 describe("the approved lesson is the principal public experience", () => {
-  it("renders First Day and preloads the revised cover and reaction without looking up an account", () => {
-    const html = renderToStaticMarkup(FirstDayPage());
+  it("renders the public lesson and preloads its art when there is no signed-in reader", async () => {
+    const html = renderToStaticMarkup(await FirstDayPage());
     expect(html).toContain('data-course="first-day"');
     expect(html).toContain('href="/first-day/art-v2/capa-gibi-mobile.webp"');
     expect(html).toContain('href="/first-day/art-v2/capa-gibi-desktop.webp"');
     expect(html).toContain('href="/first-day-part-one/celular/02-bolsa.webp"');
     expect(html).toContain('href="/first-day-part-one/pc/02-bolsa.webp"');
-    expect(account).not.toHaveBeenCalled();
+    expect(account).toHaveBeenCalledOnce();
     expect(metadata.alternates).toMatchObject({ canonical: "/first-day" });
   });
 

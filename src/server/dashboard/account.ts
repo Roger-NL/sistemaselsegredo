@@ -13,7 +13,7 @@ export async function getDashboardIdentity() {
   catch { return null; }
 }
 
-export async function getDashboardAccount(): Promise<DashboardAccount | null> {
+export async function getDashboardAccount(): Promise<(DashboardAccount & { uid: string }) | null> {
   const identity = await getDashboardIdentity();
   if (!identity) return null;
   let name = displayAccountName(identity.name);
@@ -23,5 +23,5 @@ export async function getDashboardAccount(): Promise<DashboardAccount | null> {
   } catch {
     // A profile read failure must not invalidate a verified Firebase session.
   }
-  return { name, email: identity.email ?? "" };
+  return { uid: identity.uid, name, email: identity.email ?? "" };
 }

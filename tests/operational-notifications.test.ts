@@ -1,3 +1,5 @@
+import { savedFirstDay } from "./helpers/first-day-study";
+import { saveFirstDayAccountReading } from "@/server/first-day/reading";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RequestPrincipal } from "@/server/auth/principal";
 import { accountLesson } from "./helpers/lesson-snapshot";
@@ -63,15 +65,17 @@ describe("durable operational events", () => {
     await recordVerifiedLogin({ uid: "old-user" }); expect(pending()).toHaveLength(1);
     expect(fetchMock).not.toHaveBeenCalled();
   });
-  it("queues the first 49/49 completion only, including after reset/recompletion, and ignores forged legacy counters", async () => {
+  it("queues the first First Day completion only, including after reset/recompletion, and ignores forged legacy counters", async () => {
     memory.docs.set("users/student", { accountStatus: "active", name: "Student" });
     memory.docs.set("learning_states/student", { studyCompleted: 24 });
-    const full = accountLesson();
-    await saveLearning(student, { revision: 0, saveVersion: 0, lessonSnapshot: full });
+    await saveLearning(student, { revision: 0, saveVersion: 0, lessonSnapshot: accountLesson() });
+    expect(pending()).toHaveLength(0);
+    const full = savedFirstDay();
+    await saveFirstDayAccountReading(student, {revision: 0,snapshot: full});
     expect(pending()).toHaveLength(1); expect(pending()[0][1].kind).toBe("study_completed");
-    await saveLearning(student, { revision: 0, saveVersion: 0, lessonSnapshot: full });
-    await saveLearning(student, { revision: 0, saveVersion: 1, lessonSnapshot: null });
-    await saveLearning(student, { revision: 0, saveVersion: 2, lessonSnapshot: full });
+    await saveFirstDayAccountReading(student, { revision: 0, snapshot: full });
+    await saveFirstDayAccountReading(student, { revision: 1, snapshot: savedFirstDay(3) });
+    await saveFirstDayAccountReading(student, { revision: 2, snapshot: full });
     expect(pending()).toHaveLength(1);
   });
   it("does not invent a completion for an already complete saved study", async () => {

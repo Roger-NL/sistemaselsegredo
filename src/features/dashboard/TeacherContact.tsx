@@ -12,8 +12,13 @@ export function formatStudentDate(value: string) {
   return Number.isNaN(date.getTime()) ? "Data indisponível" : new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(date);
 }
 
-export function TeacherContact({ conversations, disabled }: { conversations: TeacherConversation[]; disabled: boolean }) {
-  const [selected, setSelected] = useState<string | null>(null);
+export function TeacherContact({ conversations, disabled, dashboardView = false, initialThreadId }: {
+  conversations: TeacherConversation[];
+  disabled: boolean;
+  dashboardView?: boolean;
+  initialThreadId?: string | null;
+}) {
+  const [selected, setSelected] = useState<string | null>(initialThreadId ?? null);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
@@ -50,14 +55,15 @@ export function TeacherContact({ conversations, disabled }: { conversations: Tea
   }
 
   return <section className="student-section" id="contato" aria-labelledby="student-contact-title">
-    <div className="student-section-heading"><div><p className="dashboard-overline">Vamos conversar</p><h2 id="student-contact-title" tabIndex={-1}>Fale com o professor.</h2></div><MessageCircle size={24} strokeWidth={1.4} aria-hidden="true" /></div>
-    <p className="student-contact-intro">Envie uma dúvida ou conte como está sendo seu estudo. As respostas aparecem aqui e o painel confere atualizações automaticamente enquanto está aberto.</p>
+    <div className="student-section-heading"><div>{!dashboardView && <p className="dashboard-overline">Vamos conversar</p>}<h2 id="student-contact-title" tabIndex={-1}>{dashboardView ? "Falar com o professor" : "Fale com o professor."}</h2></div>{!dashboardView && <MessageCircle size={24} strokeWidth={1.4} aria-hidden="true"/>}</div>
+    <p className="student-contact-intro">{dashboardView ? "Envie sua dúvida e acompanhe a resposta por aqui." : "Envie uma dúvida ou conte como está sendo seu estudo. As respostas aparecem aqui e o painel confere atualizações automaticamente enquanto está aberto."}</p>
     <div className="student-contact-grid">
       <aside className="student-conversations" aria-label="Minhas conversas com o professor"><button className="student-new-conversation" type="button" onClick={() => choose(null)} disabled={sending} aria-pressed={!current}>Nova conversa<Send size={15} aria-hidden="true" /></button>
+        {dashboardView && <h3>Minhas conversas</h3>}
         {sorted.length ? <ul>{sorted.map(conversation => <li key={conversation.id}><button type="button" disabled={sending} aria-pressed={selected === conversation.id} onClick={() => choose(conversation.id)}><strong><BrowserText>{conversation.subject}</BrowserText></strong><span><BrowserText>{labels[conversation.status]}</BrowserText></span><time dateTime={conversation.updatedAt}><BrowserText>{formatStudentDate(conversation.updatedAt)}</BrowserText></time></button></li>)}</ul> : <p className="student-small">Você ainda não enviou mensagens. Comece uma nova conversa para falar com o professor.</p>}
       </aside>
       <div className="student-compose" aria-busy={sending}>
-        {current ? <TeacherThread conversation={current} /> : <><h3>Nova mensagem.</h3><p className="student-small">A mensagem será salva na sua conta e recebida pelo professor.</p></>}
+        {current ? <TeacherThread conversation={current} /> : <><h3>{dashboardView ? "Nova mensagem" : "Nova mensagem."}</h3>{!dashboardView && <p className="student-small">A mensagem será salva na sua conta e recebida pelo professor.</p>}</>}
         {closed ? <p className="student-small">Esta conversa foi encerrada. Abra uma nova conversa para continuar o contato.</p> : <form onSubmit={send}><fieldset disabled={disabled || sending}>
           {!current && <label>Assunto<input name="subject" value={subject} onChange={event => setSubject(event.target.value)} maxLength={160} required /></label>}
           <label>{current ? <BrowserText>{"Sua resposta"}</BrowserText> : <BrowserText>{"Mensagem"}</BrowserText>}<textarea name="body" rows={5} value={body} onChange={event => setBody(event.target.value)} maxLength={4000} required /></label>

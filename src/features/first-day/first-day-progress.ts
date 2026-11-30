@@ -10,7 +10,7 @@ export type ChallengeAttempt = {
   language?: "en" | "pt-BR";
 };
 
-type FirstDayProgress = {
+export type FirstDayProgress = {
   position: number;
   chapterOpening?: ComicChapter;
   lessonFinished?: true;
@@ -19,6 +19,7 @@ type FirstDayProgress = {
   counts: Record<string, number>;
   attempts: Record<string, ChallengeAttempt>;
   frames?: Record<string, number>;
+  readPages?: string[];
   sound: boolean;
   readingLanguage: "en" | "pt-BR";
 };
@@ -36,7 +37,7 @@ function legacySequelStepCount(page: SequelPage) {
   return page.id === "meet-leo-v2-greetings" || page.id === "borrow-comic-v2-request" ? 1 : 0;
 }
 
-const storageKey = "basedspeak:first-day:v1";
+export const firstDayGuestStorageKey = "basedspeak:first-day:v1";
 export const firstDayReviewHref = "/first-day?rever=1";
 const partTwoRequestVersion = 4;
 const partFourRequestVersion = 1;
@@ -46,7 +47,7 @@ const revisedPartFiveStories = new Set([
   "see-you-tomorrow-v2-meeting", "see-you-tomorrow-v2-thanks", "see-you-tomorrow-v2-bell",
 ]);
 const sequelActivityVersion = 2;
-const initialProgress: FirstDayProgress = {
+export const initialFirstDayProgress: FirstDayProgress = {
   position: 0, tutorialSeen: false, counts: {}, attempts: {}, sound: true, readingLanguage: "en",
 };
 
@@ -60,10 +61,9 @@ function isIntegerBetween(value: unknown, min: number, max: number): value is nu
   return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
 }
 
-function readProgress(): FirstDayProgress {
+export function decodeFirstDayProgress(raw: string | null): FirstDayProgress {
   try {
-    const raw = window.localStorage.getItem(storageKey);
-    if (raw === null) return initialProgress;
+    if (raw === null) return initialFirstDayProgress;
     const saved = readObject(JSON.parse(raw));
     const savedCounts = readObject(saved.counts);
     const savedAttempts = readObject(saved.attempts);
@@ -160,7 +160,7 @@ function readProgress(): FirstDayProgress {
     const bookmark = saved.pageId === "see-you-tomorrow-v2-thanks" && savedFrames[saved.pageId] === 1
       ? "see-you-tomorrow-v2-invite" : saved.pageId;
     const position = pages.findIndex(page => legacyPart ? page.part === legacyPart : page.id === bookmark) + 1;
-    const readingLanguage = saved.readingLanguage === "pt-BR" ? "pt-BR" : initialProgress.readingLanguage;
+    const readingLanguage = saved.readingLanguage === "pt-BR" ? "pt-BR" : initialFirstDayProgress.readingLanguage;
     // Older saves recorded the lesson but not the prologue.
     const tutorialSeen = typeof saved.tutorialSeen === "boolean" ? saved.tutorialSeen
       : position > 0 || Object.keys(counts).length > 0 || Object.keys(attempts).length > 0;
@@ -175,22 +175,30 @@ function readProgress(): FirstDayProgress {
     const legacyFinished = ended && finalChallengeVersion === undefined
       && ((oldVersion === undefined && oldCount === 3) || ((oldVersion === 1 || oldVersion === 2) && oldCount === 4));
     const demoCompleted = saved.demoCompleted === true || finishedAtEnd || legacyFinished;
+    // Previously only the bookmark was recorded for pages without an exercise.
+    const knownReadPages = Array.isArray(saved.readPages) ? new Set(saved.readPages)
+      : new Set(pages.slice(0, demoCompleted ? pages.length : Math.max(0, position - 1)).map(item => item.id));
+    const readPages = pages.filter(item => knownReadPages.has(item.id)).map(item => item.id);
+
     return {
       position, tutorialSeen, counts, attempts, sound: saved.sound !== false, readingLanguage,
       ...(Object.keys(frames).length > 0 && { frames }),
+      ...(readPages.length > 0 && { readPages }),
       ...(opening !== undefined && opening === savedOpening && { chapterOpening: opening }),
       ...(demoCompleted && { demoCompleted: true as const }),
       ...(finishedAtEnd && { lessonFinished: true as const }),
     };
   } catch {
-    return initialProgress;
+    return initialFirstDayProgress;
   }
 }
 
 export function resetFirstDayProgress(progress: FirstDayProgress, target: FirstDayResetTarget): FirstDayProgress {
-  if (target === "all") return { ...initialProgress, readingLanguage: progress.readingLanguage, sound: progress.sound };
+  if (target === "all") return { ...initialFirstDayProgress, readingLanguage: progress.readingLanguage, sound: progress.sound };
 
-  const { frames: previousFrames, ...state } = progress;
+  const { frames: previousFrames, readPages: previousReadPages, ...state } = progress;
+  const resetIds = new Set(pages.filter(page => page.part === target).map(page => page.id));
+  const readPages = previousReadPages?.filter(id => !resetIds.has(id));
   const counts = { ...progress.counts };
   const attempts = { ...progress.attempts };
   const frames = { ...previousFrames };
@@ -206,10 +214,31 @@ export function resetFirstDayProgress(progress: FirstDayProgress, target: FirstD
     : progress.position;
   const resetEnding = target === pages.at(-1)?.part;
   return { ...state, position, counts, attempts,
+    ...(readPages?.length && { readPages }),
     ...(Object.keys(frames).length > 0 && { frames }),
     chapterOpening: target === progress.chapterOpening ? undefined : progress.chapterOpening,
     lessonFinished: resetEnding ? undefined : progress.lessonFinished,
     demoCompleted: resetEnding ? undefined : progress.demoCompleted };
+}
+
+export function recordFirstDayPageTurn(before: FirstDayProgress, next: FirstDayProgress) {
+  const leaving = pages[before.position - 1];
+  if (!leaving || before.chapterOpening || before.lessonFinished || next.position !== before.position + 1 ||
+      next.readPages?.includes(leaving.id)) return next;
+  return { ...next, readPages: [...(next.readPages ?? []), leaving.id] };
+}
+
+export function encodeFirstDayProgress(progress: FirstDayProgress): string {
+  const { position, ...answers } = progress;
+  return JSON.stringify({
+    ...answers, readPages: answers.readPages ?? [], pageId: pages[position - 1]?.id ?? null,
+    partTwoRequestVersion, partFourRequestVersion, partFiveChallengeVersion, partFiveStoryVersion, sequelActivityVersion,
+  });
+}
+
+function readProgress(): FirstDayProgress {
+  try { return decodeFirstDayProgress(window.localStorage.getItem(firstDayGuestStorageKey)); }
+  catch { return initialFirstDayProgress; }
 }
 
 export function createFirstDayProgressStore() {
@@ -219,7 +248,7 @@ export function createFirstDayProgressStore() {
 
   return {
     getSnapshot,
-    getServerSnapshot: () => initialProgress,
+    getServerSnapshot: () => initialFirstDayProgress,
     subscribe(listener: () => void) {
       subscribers.add(listener);
       return () => { subscribers.delete(listener); };
@@ -229,14 +258,10 @@ export function createFirstDayProgressStore() {
       subscribers.forEach(listener => listener());
     },
     update(updater: (previous: FirstDayProgress) => FirstDayProgress) {
-      const next = snapshot = updater(getSnapshot());
-      const { position, ...answers } = next;
-      const pageId = position === 0 ? null : pages[position - 1]?.id;
+      const previous = getSnapshot();
+      const next = snapshot = recordFirstDayPageTurn(previous, updater(previous));
       try {
-        window.localStorage.setItem(storageKey, JSON.stringify({
-          ...answers, pageId, partTwoRequestVersion, partFourRequestVersion, partFiveChallengeVersion,
-          partFiveStoryVersion, sequelActivityVersion,
-        }));
+        window.localStorage.setItem(firstDayGuestStorageKey, encodeFirstDayProgress(next));
       } catch {
         // Keep the lesson usable if storage is disabled or full.
       }

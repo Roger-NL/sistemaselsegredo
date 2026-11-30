@@ -1,3 +1,5 @@
+import { savedFirstDay } from "./helpers/first-day-study";
+import { getFirstDayAccountReading, saveFirstDayAccountReading } from "@/server/first-day/reading";
 import { accountLesson } from "./helpers/lesson-snapshot";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RequestPrincipal } from "@/server/auth/principal";
@@ -86,7 +88,7 @@ describe("transactional persisted progress controls",()=>{
     fake.docs.set(`users/${owner.uid}/student_activity/old`,{kind:"learning"});
     const completed=await mutateTestProgress(owner,{action:"complete-all",revision:0,saveVersion:0});
     expect(completed.learning).toMatchObject({revision:1,testMode:true,studyCompleted:49});expect(completed.learning.lessonSnapshot).toContain("first-encounters-v1");
-    expect(fake.docs.get(`learning_states/${owner.uid}`)).toEqual(completed.learning);
+    expect(fake.docs.get(`learning_states/${owner.uid}`)).toEqual({...completed.learning,priorLiveClassCredit:false});
     const reset=await mutateTestProgress(owner,{action:"reset-all",revision:1,saveVersion:1});
     expect(reset.learning).toMatchObject({revision:2,testMode:true,demoSnapshot:null,studySnapshot:null});
     expect(fake.docs.has(`users/${owner.uid}/student_activity/old`)).toBe(false);
@@ -110,10 +112,26 @@ describe("transactional persisted progress controls",()=>{
     await mutateTestProgress(owner,{action:"reset-real",revision:1,saveVersion:1});
     await expect(createConversation(owner,{subject:"Avaliação da conversa da cafeteria",body:"stale",learningRevision:1})).rejects.toMatchObject({status:409});
   });
+  it("isolates owner First Day tests and rejects a draft replay after returning to real mode", async () => {
+    const original = await saveFirstDayAccountReading(owner, { revision: 0, snapshot: savedFirstDay(4) });
+    const activity = [...fake.docs].filter(([path]) => path.includes("/student_activity/"));
+    vi.clearAllMocks();
+    await mutateTestProgress(owner, { action: "start-demo", revision: 0, saveVersion: 0 });
+    expect(await getFirstDayAccountReading(owner.uid)).toEqual({ ...original, testMode: true });
+    await expect(saveFirstDayAccountReading(owner, { revision: original.revision, snapshot: savedFirstDay() })).rejects.toMatchObject({ status: 409 });
+    expect((await getFirstDayAccountReading(owner.uid)).snapshot).toBe(original.snapshot);
+    expect([...fake.docs].filter(([path]) => path.includes("/student_activity/"))).toEqual(activity);
+    expect(effects.prepare).not.toHaveBeenCalled();
+    expect(effects.schedule).not.toHaveBeenCalled();
+    await mutateTestProgress(owner, { action: "reset-real", revision: 1, saveVersion: 1 });
+    expect(await getFirstDayAccountReading(owner.uid)).toMatchObject({ snapshot: null, revision: original.revision + 1 });
+    await expect(saveFirstDayAccountReading(owner, { revision: original.revision, snapshot: savedFirstDay() })).rejects.toMatchObject({ status: 409 });
+  });
   it("continuing a test journey suppresses completion notifications and learning activity",async()=>{
     await mutateTestProgress(owner,{action:"start-demo",revision:0,saveVersion:0});
     await saveLearning(owner,{revision:1, saveVersion: 1,lessonSnapshot:accountLesson()});
-    expect(effects.prepare.mock.calls[0]?.[1]).toEqual([]);
+    expect(effects.prepare).not.toHaveBeenCalled();
+    expect(effects.schedule).not.toHaveBeenCalled();
     expect([...fake.docs.keys()].some(p=>p.includes('/student_activity/'))).toBe(false);
     expect(fake.docs.get(`learning_states/${owner.uid}`)?.testMode).toBe(true);
   });

@@ -16,7 +16,7 @@ const subscribeToHydration = () => () => {};
 const clientReady = () => true;
 const serverReady = () => false;
 
-export function SignupForm({ initialMode }: { initialMode: "signup" | "login" }) {
+export function SignupForm({ initialMode, destination = "/dashboard" }: { initialMode: "signup" | "login"; destination?: string }) {
   const router = useRouter();
   const hydrated = useSyncExternalStore(subscribeToHydration, clientReady, serverReady);
   const [mode, setMode] = useState<Mode>(initialMode);
@@ -46,7 +46,7 @@ export function SignupForm({ initialMode }: { initialMode: "signup" | "login" })
       } else if (recovery) {
         setMessage("Se houver uma conta com este e-mail, você receberá um link para criar uma nova senha. Confira também o spam.");
       } else {
-        router.replace("/dashboard"); router.refresh();
+        router.replace(destination); router.refresh();
       }
     } catch {
       setError("Não foi possível conectar. Confira sua conexão e tente novamente.");
@@ -69,7 +69,7 @@ export function SignupForm({ initialMode }: { initialMode: "signup" | "login" })
     <p className="landing-eyebrow">{reset ? <BrowserText>{"VAMOS RECUPERAR SEU ACESSO"}</BrowserText> : <BrowserText>{"SEU ESPAÇO NO BASEDSPEAK"}</BrowserText>}</p>
     <h1 id="signup-title">{reset ? <BrowserText>{"Esqueceu a senha?"}</BrowserText> : signup ? <BrowserText>{"Comece por aqui."}</BrowserText> : <BrowserText>{"Bom te ver de volta."}</BrowserText>}</h1>
     <p className="signup-intro">{reset ? <BrowserText>{"Informe o e-mail usado com sua senha. Se você entra com Google, volte e use Continuar com Google."}</BrowserText> : signup ? <BrowserText>{"Crie sua conta para acessar os recursos do seu painel."}</BrowserText> : <BrowserText>{"Entre na sua conta para acessar seu painel."}</BrowserText>}</p>
-    {signup && <p className="signup-approval-note">Leia First Day gratuitamente, sem cadastro nem aprovação. O progresso do gibi fica neste navegador.</p>}
+    {signup && <p className="signup-approval-note">Leia First Day gratuitamente, sem cadastro nem aprovação. Com uma conta, você pode retomar sua leitura em outro dispositivo.</p>}
     {!reset && <><button className="signup-google" type="button" disabled={disabled} onClick={() => void authenticate(loginWithGoogle)}><span className="signup-google-mark" aria-hidden="true">G</span>Continuar com Google</button><div className="signup-divider"><span>ou com e-mail</span></div></>}
     <form id={formId} method="post" onSubmit={submit}>
       <fieldset disabled={disabled}>

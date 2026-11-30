@@ -8,8 +8,8 @@ import type { LearningProgress, StudentWorkspace, TeacherConversation, TeacherMe
 import { RequestAuthError } from "@/server/auth/request-auth";
 import { RequestPayloadError, assertOnlyKeys } from "@/server/http/request";
 import { consumeRateLimit } from "@/server/http/rate-limit";
-import { accountStatus, conversationFromData, learningFromData, parseDemoSnapshot, parseStudySnapshot, parseLessonSnapshot, savedStudyCompleted, textField } from "./validation";
-import { prepareOperationalNotifications, writeOperationalNotifications, type OperationalEvent } from "@/server/notifications/outbox";
+import { accountStatus, conversationFromData, learningFromData, parseDemoSnapshot, parseStudySnapshot, parseLessonSnapshot, priorLiveClassCredit, savedStudyCompleted, textField } from "./validation";
+import { writeOperationalNotifications } from "@/server/notifications/outbox";
 import { completedLesson } from "@/server/notifications/events";
 import { scheduleOperationalNotifications } from "@/server/notifications/background";
 
@@ -45,7 +45,7 @@ export async function saveLearning(principal: RequestPrincipal, body: Record<str
     ...("lessonSnapshot" in body ? parseLessonSnapshot(body.lessonSnapshot) : {}),
   };
   const samePatch = (previous: LearningProgress) => (["demoSnapshot", "studySnapshot", "lessonSnapshot"] as const).every(key => !(key in patch) || patch[key] === previous[key]);
-  const result = await getAdminDb().runTransaction(async tx => {
+  return getAdminDb().runTransaction(async tx => {
     const [stored, profile, booking] = await Promise.all([tx.get(learningRef(principal.uid)), tx.get(userRef(principal.uid)), options.requireEmpty ? tx.get(getAdminDb().collection("demo_live_classes").doc(principal.uid)) : Promise.resolve(null)]);
     if (!profile.exists || !["active", "pending"].includes(accountStatus(profile.data()?.accountStatus))) throw new RequestAuthError("Seu acesso à prática está indisponível. Fale com o professor.", 403);
     const previous = learningFromData(stored.data());
@@ -53,27 +53,21 @@ export async function saveLearning(principal: RequestPrincipal, body: Record<str
     if (previous.revision !== body.revision) throw new RequestAuthError("Seu progresso foi reiniciado. Atualize o painel antes de continuar.", 409);
     if (previous.saveVersion !== body.saveVersion) {
       // A retry after a lost response is harmless only for the immediately preceding identical write.
-      if (previous.saveVersion === Number(body.saveVersion) + 1 && samePatch(previous)) return { learning: previous, notificationIds: [] };
+      if (previous.saveVersion === Number(body.saveVersion) + 1 && samePatch(previous)) return { learning: previous };
       throw new LearningConflictError();
     }
-    if (samePatch(previous)) return { learning: previous, notificationIds: [] };
+    if (samePatch(previous)) return { learning: previous };
     const at = new Date().toISOString();
     const next = learningFromData({ ...previous, ...patch, saveVersion: previous.saveVersion + 1, updatedAt: at });
-    const notifications: OperationalEvent[] = [];
-    const identity = { userId: principal.uid, userName: String(profile.data()?.name || "Aluno"), userEmail: principal.email || "", occurredAt: at };
     const lessonCompleted = "lessonSnapshot" in patch && completedLesson(next.lessonSnapshot ?? null) && !completedLesson(previous.lessonSnapshot ?? null);
-    if (!previous.testMode && lessonCompleted) notifications.push({ ...identity, kind: "study_completed" });
-    const enqueue = await prepareOperationalNotifications(tx, notifications);
-    tx.set(learningRef(principal.uid), next);
+    tx.set(learningRef(principal.uid), { ...next, priorLiveClassCredit: priorLiveClassCredit(stored.data()) });
     const events: string[] = [];
     if (next.lessonSnapshot && !previous.lessonSnapshot) events.push("Aula 1 iniciada: Eu, você, nós, eles");
     if (next.studyCompleted > previous.studyCompleted) events.push(`Aula 1: ${next.studyCompleted} de ${next.studyTotal} etapas concluídas`);
     if (lessonCompleted) events.push("Aula 1 concluída: Eu, você, nós, eles");
     for (const title of previous.testMode ? [] : events) tx.create(studentActivityRef(principal.uid).doc(), { kind: "learning", title, at });
-    return { learning: next, notificationIds: enqueue() };
+    return { learning: next };
   });
-  scheduleOperationalNotifications(result.notificationIds);
-  return { learning: result.learning };
 }
 
 /** Explicit guest continuation, guarded atomically against overwriting any saved account journey. */

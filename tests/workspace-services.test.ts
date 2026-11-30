@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RequestPrincipal } from "@/server/auth/principal";
+import { savedFirstDay } from "./helpers/first-day-study";
+import { getFirstDayAccountReading, saveFirstDayAccountReading } from "@/server/first-day/reading";
 import { accountLesson } from "./helpers/lesson-snapshot";
 
 type Data = Record<string, unknown>;
@@ -87,14 +89,15 @@ describe("connected student and manager services", () => {
   });
   it("joins the same saved practices and live booking into follow-up, ignoring orphan booking records", async () => {
     await saveLearning(student, { revision: 0, saveVersion: 0, lessonSnapshot: accountLesson() });
+    await saveFirstDayAccountReading(student, { revision: 0, snapshot: savedFirstDay() });
     let snapshot = await getManagementSnapshot(manager);
-    expect(snapshot.users.find(user => user.id === student.uid)).toMatchObject({ canBookLiveClass: true, studyCompleted: 49, liveClass: null });
+    expect(snapshot.users.find(user => user.id === student.uid)).toMatchObject({ canBookLiveClass: true, studyCompleted: 36, liveClass: null });
     const booking = { id: student.uid, userId: student.uid, status: "confirmed", start: "2026-11-01T13:00:00Z", timezone: "Europe/Lisbon" };
     memory.docs.set(`demo_live_classes/${student.uid}`, booking);
     memory.docs.set("demo_live_classes/orphan", { ...booking, id: "orphan", userId: "orphan" });
     snapshot = await getManagementSnapshot(manager);
     expect(snapshot.users).toHaveLength(2);
-    expect(snapshot.users.find(user => user.id === student.uid)).toMatchObject({ canBookLiveClass: false, studyCompleted: 49, liveClass: booking });
+    expect(snapshot.users.find(user => user.id === student.uid)).toMatchObject({ canBookLiveClass: false, studyCompleted: 36, liveClass: booking });
   });
   it("creates a real Auth login pending approval, with an actionable password link", async () => {
     const result = await mutateManagement(manager, { type: "create", draft: { name: "New", email: "new@example.com", role: "student", notes: "" } });
@@ -127,9 +130,12 @@ describe("connected student and manager services", () => {
   it("saves progress to the account, exposes it to management, and rejects writes predating a manager reset", async () => {
     const saved = await saveLearning(student, { revision: 0, saveVersion: 0, lessonSnapshot: study });
     expect(saved.learning.studyCompleted).toBe(1);
-    expect((await getManagementSnapshot(manager)).users.find(user => user.id === "student")?.studyCompleted).toBe(1);
+    const reading = await saveFirstDayAccountReading(student, { revision: 0, snapshot: savedFirstDay(4) });
+    expect((await getManagementSnapshot(manager)).users.find(user => user.id === "student")?.studyCompleted).toBe(35);
     await mutateManagement(manager, { type: "reset-progress", userId: "student" });
     await expect(saveLearning(student, { revision: 0, saveVersion: 0, lessonSnapshot: study })).rejects.toMatchObject({ status: 409 });
+    expect((await getFirstDayAccountReading(student.uid)).snapshot).toBeNull();
+    await expect(saveFirstDayAccountReading(student,{ revision: reading.revision, snapshot: reading.snapshot })).rejects.toMatchObject({ status: 409 });
     const workspace = await getStudentWorkspace(student);
     expect(workspace.learning).toMatchObject({ revision: 1, saveVersion: 2, studyCompleted: 0, studySnapshot: null });
     expect(workspace.activities.some(item => item.kind === "reset")).toBe(true);
@@ -144,7 +150,7 @@ describe("connected student and manager services", () => {
     memory.docs.set("users/student", { name: "Student", accountStatus: "pending" });
     const full = accountLesson();
     expect((await importGuestLearning(student, { revision: 0, saveVersion: 0, demoSnapshot: null, lessonSnapshot: full })).learning.studyCompleted).toBe(49);
-    expect((await getManagementSnapshot(manager)).users.find(user => user.id === student.uid)).toMatchObject({ status: "pending", studyCompleted: 49, canBookLiveClass: true });
+    expect((await getManagementSnapshot(manager)).users.find(user => user.id === student.uid)).toMatchObject({ status: "pending", studyCompleted: 0, canBookLiveClass: false });
     await expect(importGuestLearning(student, { revision: 0, saveVersion: 0, lessonSnapshot: study })).rejects.toMatchObject({ status: 409 });
     expect((await getStudentWorkspace(student)).learning.studyCompleted).toBe(49);
   });

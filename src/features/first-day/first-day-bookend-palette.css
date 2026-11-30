@@ -1,0 +1,199 @@
+/* The cover art has its own lettering and crop for each screen size. */
+.lo-app.fd[data-first-day-page="cover"][data-lesson-theme="comic"] {
+  --comic-cover-action-fill: var(--fd-action);
+  --comic-cover-action-hover: color-mix(in srgb, var(--fd-action) 80%, var(--fd-paper));
+  --comic-cover-action-line: var(--fd-panel-line);
+  --comic-cover-action-shadow: 0 2px 0 var(--fd-frame);
+  --comic-cover-action-pressed: none;
+  background: var(--fd-frame);
+}
+
+.fd[data-first-day-page="cover"] .fd-cover > .fd-panels {
+  background: var(--fd-frame);
+}
+
+.fd .fd-cover-copy {
+  color: var(--fd-frame-text);
+  text-shadow: 0 2px 2px var(--fd-frame);
+}
+
+.fd .fd-cover h1 {
+  color: var(--fd-action);
+  text-shadow: 2px 3px 0 var(--fd-frame);
+}
+
+.fd[data-first-day-page="cover"][data-lesson-theme="comic"] .fd-cover-nav > [data-lesson-button="primary"] > .br-button-face {
+  color: var(--fd-text);
+}
+
+.fd[data-first-day-page="cover"][data-lesson-theme="comic"] .fd-cover-tools > .lo-secondary,
+.fd .fd-cover-audio > button {
+  border-color: var(--fd-frame-line);
+  background: var(--fd-frame-secondary);
+  color: var(--fd-frame-text);
+  box-shadow: 0 2px 0 var(--fd-frame);
+}
+
+.fd .fd-cover-audio > button svg,
+.fd .fd-cover-audio > button[aria-pressed="true"] {
+  color: var(--fd-action);
+}
+
+@media (hover: hover) {
+  .fd[data-first-day-page="cover"][data-lesson-theme="comic"] .fd-cover-tools > .lo-secondary:not(:disabled):hover,
+  .fd .fd-cover-audio > button:hover {
+    background: var(--fd-panel-line);
+  }
+}
+
+.fd .fd-cover-nav [data-read-along-active] {
+  background: var(--fd-frame-secondary);
+  color: var(--fd-frame-text);
+}
+
+.fd .fd-reset-status {
+  background: var(--fd-paper);
+  border-color: var(--fd-panel-line);
+  color: var(--fd-text);
+}
+
+.fd .fd-reset-status svg {
+  color: var(--fd-note-edge);
+}
+
+html body .lo-app.fd[data-first-day-page="tutorial"] {
+  --tutorial-ink: var(--fd-text);
+  --tutorial-paper: var(--fd-paper);
+  --tutorial-veil: color-mix(in srgb, var(--fd-paper) 90%, transparent);
+  background: linear-gradient(var(--tutorial-veil), var(--tutorial-veil)), url("./manga-paper.webp") center / cover;
+}
+
+.fd .fd-tutorial {
+  --lesson-focus: var(--fd-note-edge);
+  border-color: var(--fd-panel-line);
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--fd-panel-line) 22%, transparent);
+}
+
+.fd .fd-tutorial-heading h1 {
+  color: var(--fd-text);
+}
+
+.fd .fd-tutorial-folio,
+.fd .fd-tutorial-copy p,
+.fd .fd-tutorial-sample small,
+.fd .fd-tutorial-example small {
+  color: var(--fd-panel-line);
+}
+
+.fd .fd-tutorial-folio::after {
+  background: var(--fd-note-line);
+}
+
+.fd .fd-tutorial-caption {
+  color: var(--fd-note-ink);
+}
+
+.fd .fd-tutorial-audio svg {
+  background: var(--fd-frame-secondary);
+  border-color: var(--fd-frame-line);
+  color: var(--fd-action);
+}
+
+.fd .fd-tutorial-sample,
+.fd .fd-tutorial-sample::before {
+  border-color: var(--fd-panel-line);
+  background: var(--fd-bubble);
+}
+
+.fd .fd-tutorial-sample {
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--fd-panel-line) 22%, transparent);
+}
+
+.fd .fd-tutorial-lookup {
+  text-decoration-color: var(--fd-note-edge);
+}
+
+.fd .fd-tutorial-slot {
+  border-color: var(--fd-note-edge);
+}
+
+.fd .fd-tutorial-sample:is([data-drop-available="true"], [data-lesson-drop-active="true"]),
+.fd .fd-tutorial-sample:is([data-drop-available="true"], [data-lesson-drop-active="true"])::before {
+  background: var(--fd-note);
+  outline-color: var(--fd-note-edge);
+}
+
+.fd .fd-tutorial-arrow,
+.fd .fd-tutorial-word svg {
+  color: var(--fd-panel-line);
+}
+
+.fd .fd-tutorial .fd1-tutorial-hand {
+  color: var(--fd-text);
+}
+
+.fd .fd-tutorial .fd1-tutorial-hand svg {
+  fill: var(--fd-bubble);
+}
+
+.fd .fd-tutorial .fd1-word {
+  background: var(--fd-action);
+  border-color: var(--fd-panel-line);
+  color: var(--fd-text);
+}
+
+.fd .fd-tutorial .fd1-word:disabled {
+  background: var(--fd-paper);
+  border-color: var(--fd-note-line);
+  color: var(--fd-panel-line);
+}
+
+.fd .fd-tutorial-footer {
+  background: var(--fd-frame-secondary);
+  box-shadow: inset 0 1px var(--fd-frame-line);
+  border-radius: 0 0 3px 3px;
+}
+
+.lo-app.fd[data-lesson-theme="comic"] .fd-tutorial-footer [data-lesson-button="primary"] > .br-button-face {
+  background: var(--fd-action);
+  border-color: var(--fd-panel-line);
+  color: var(--fd-text);
+  box-shadow: 0 2px 0 var(--fd-frame);
+}
+
+.lo-app.fd[data-lesson-theme="comic"] .fd-tutorial-footer [data-lesson-button="primary"]:not(:disabled):hover > .br-button-face {
+  background: color-mix(in srgb, var(--fd-action) 80%, var(--fd-paper));
+}
+
+.lo-app.fd[data-lesson-theme="comic"] .fd-tutorial-footer [data-lesson-button="primary"]:disabled > .br-button-face {
+  background: var(--fd-paper);
+  box-shadow: none;
+}
+
+.fd .fd-chapter-page {
+  background: var(--fd-paper);
+}
+
+.fd .fd-chapter-copy {
+  background: var(--fd-paper);
+  color: var(--fd-note-ink);
+  border-color: var(--fd-panel-line);
+  box-shadow: clamp(4px, 1vw, 10px) clamp(4px, 1vw, 10px) 0 var(--fd-panel-line);
+}
+
+.fd .fd-chapter-top > span {
+  background: var(--fd-note);
+  color: var(--fd-note-ink);
+  border-color: var(--fd-note-line);
+}
+
+.fd .fd-chapter-copy h1 {
+  color: var(--fd-text);
+  text-shadow: none;
+}
+
+html body .lo-app.fd[data-fd-edition] .fd-chapter-page .fd1-nav > .fd-ending-exit {
+  background: var(--fd-action);
+  border-color: var(--fd-panel-line);
+  color: var(--fd-text);
+}

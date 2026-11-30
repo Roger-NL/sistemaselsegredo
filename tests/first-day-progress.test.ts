@@ -76,7 +76,8 @@ it("keeps the current page when a different part is reset", () => {
   const previous = store.getSnapshot();
   store.update(progress => resetFirstDayProgress(progress, 1));
 
-  expect(store.getSnapshot()).toEqual({ ...previous, counts: {}, attempts: {} });
+  expect(store.getSnapshot()).toEqual({ ...previous, counts: {}, attempts: {},
+    readPages: previous.readPages?.filter(id => pages.find(page => page.id === id)?.part !== 1) });
   expect(previous).toMatchObject(exerciseProgress);
 });
 

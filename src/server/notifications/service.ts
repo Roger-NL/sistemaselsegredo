@@ -12,7 +12,7 @@ const retryWindowMs = 23 * 60 * 60 * 1000;
 const labels = {
   new_signup: "Novo cadastro",
   conversation_completed: "Percurso anterior concluído",
-  study_completed: "Aula 1 concluída — aula gratuita liberada",
+  study_completed: "First Day concluído — aula gratuita liberada",
   live_class_requested: "Novo pedido de aula gratuita",
   student_message: "Nova mensagem de aluno",
 } as const;

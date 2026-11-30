@@ -1,38 +1,35 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { ArrowUpRight, Bell, BookOpen, CalendarDays, LoaderCircle, LogOut, MessageCircle, RefreshCw, Settings2, UserRound, X } from "lucide-react";
+import { Bell, BookOpen, LoaderCircle, LogOut, RefreshCw, Settings2, UserRound, X } from "lucide-react";
 import { BrowserText } from "@/components/i18n/BrowserText";
-import { displayAccountName, type DashboardAccount } from "@/contracts/dashboard";
-import { LIVE_CLASS_LABELS, liveClassDate } from "@/contracts/live-class";
+import type { DashboardAccount } from "@/contracts/dashboard";
+import type { TeacherConversation } from "@/contracts/workspace";
 import { pages } from "@/features/first-day/content";
-import { LessonAccountPanels } from "@/features/first-encounters/LessonAccountPanels";
-import { decodeLessonAccountSnapshot } from "@/features/first-encounters/lesson-account-snapshot";
-import { getLessonDashboardSnapshot } from "@/features/first-encounters/lesson-dashboard";
+import { firstDayStudy, type FirstDayAccountReading } from "@/features/first-day/first-day-account";
+import { flushFirstDayReading } from "@/features/first-day/first-day-account-store";
+import { firstDayFolio } from "@/features/first-day/first-day-route";
 import { useLessonSounds } from "@/features/first-encounters/useLessonSounds";
-import { FirstDayCatalog, useFirstDayReading } from "./FirstDayCatalog";
+import { StoryArc } from "./StoryArc";
+import { StudySpace } from "./StudySpace";
+import { dashboardSections, isDashboardSection, type DashboardSection } from "./dashboard-navigation";
+import { useFirstDayReading } from "./use-first-day-reading";
 import { CatalogHeader } from "./CatalogHeader";
-import { GuestProgressImport } from "./GuestProgressImport";
-import { OPEN_TEACHER_CONVERSATION_EVENT, teacherReplies } from "./next-step";
+import { FirstDayGuestImport } from "./FirstDayGuestImport";
 import { formatStudentDate } from "./TeacherContact";
 import { useStudentWorkspace } from "./use-student-workspace";
 import { studentWorkspace } from "./workspace-store";
 import "./dashboard.css";
 import "./comic-dashboard.css";
+import "./dashboard-arc.css";
 
-const sections = [
-  { id: "jornada", label: "Biblioteca" },
-  { id: "avanco", label: "Meu avanço" },
-  { id: "atividades", label: "Minhas atividades" },
-  { id: "aula-ao-vivo", label: "Minha aula ao vivo" },
-  { id: "contato", label: "Professor" },
-] as const;
-type Section = typeof sections[number]["id"];
-const isSection = (value: string): value is Section => sections.some(section => section.id === value);
+const StudyAgenda = dynamic(() => import("./StudyPanels").then(module => module.StudyAgenda));
+const StudyConversations = dynamic(() => import("./StudyPanels").then(module => module.StudyConversations));
 
-export function Dashboard({ account }: { account: DashboardAccount }) {
-  const reading = useFirstDayReading();
+export function Dashboard({ account, accountReading }: { account: DashboardAccount; accountReading: FirstDayAccountReading }) {
+  const reading = useFirstDayReading(accountReading);
   const workspaceState = useStudentWorkspace();
   const workspace = workspaceState.workspace;
   const router = useRouter();
@@ -41,29 +38,29 @@ export function Dashboard({ account }: { account: DashboardAccount }) {
   const [profileBusy, setProfileBusy] = useState<"save" | "logout" | null>(null);
   const [profileError, setProfileError] = useState("");
   const [profileNotice, setProfileNotice] = useState("");
-  const [section, setSection] = useState<Section>("jornada");
+  const [section, setSection] = useState<DashboardSection>("jornada");
   const [notice, setNotice] = useState("");
   const [refreshNotice, setRefreshNotice] = useState("");
   const settings = useRef<HTMLDialogElement>(null);
   const accountDialog = useRef<HTMLDialogElement>(null);
   const activePanel = useRef<HTMLDivElement>(null);
-  const openingThread = useRef<string | null>(null);
+  const [threadId, setThreadId] = useState<string | null>(null);
   const sounds = useLessonSounds();
-  const firstName = displayAccountName(workspace?.account.name ?? name).split(/\s+/, 1)[0];
   const scene = pages[reading.progress.position - 1];
-  const learning = section === "avanco" ? workspace?.learning : undefined;
-  const historical = decodeLessonAccountSnapshot(learning?.lessonSnapshot ?? null);
-  const previous = historical ? getLessonDashboardSnapshot(historical.progress) : null;
-  const previousCompleted = previous?.completedUnits ?? learning?.studyCompleted ?? 0;
-  const previousTotal = previous?.totalUnits ?? learning?.studyTotal ?? 0;
+  const folio = firstDayFolio(reading.progress.position, scene && reading.progress.counts[scene.id]);
+  const study = firstDayStudy(reading.progress);
   const currentBooking = workspace?.liveClass?.userId === workspace?.account.id ? workspace?.liveClass : null;
-  const latestReply = teacherReplies(workspace?.conversations ?? [])[0];
+  const latestConversation = workspace?.conversations.reduce<TeacherConversation | undefined>(
+    (latest, conversation) => !latest || conversation.updatedAt > latest.updatedAt ? conversation : latest, undefined,
+  );
 
   useEffect(() => {
     let mounted = true;
     const readHash = () => {
       const hash = window.location.hash.slice(1);
-      setSection(isSection(hash) ? hash : "jornada");
+      setSection(isDashboardSection(hash) ? hash : "jornada");
+      const thread = window.history.state?.basedspeakConversation;
+      setThreadId(hash === "contato" && typeof thread === "string" ? thread : null);
     };
     queueMicrotask(() => {
       if (!mounted) return;
@@ -80,27 +77,32 @@ export function Dashboard({ account }: { account: DashboardAccount }) {
   }, []);
 
   useEffect(() => {
-    if (section !== "jornada") activePanel.current?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
+    if (section === "avanco" || section === "atividades") {
+      activePanel.current?.querySelector<HTMLElement>("h2[tabindex]")?.focus({ preventScroll: true });
+    }
   }, [section]);
 
-  useEffect(() => {
-    if (section !== "contato" || !openingThread.current) return;
-    const id = openingThread.current;
-    const frame = requestAnimationFrame(() => {
-      window.dispatchEvent(new CustomEvent(OPEN_TEACHER_CONVERSATION_EVENT, { detail: id }));
-      openingThread.current = null;
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [section]);
-
-  function chooseSection(event: MouseEvent<HTMLAnchorElement>, next: Section) {
+  function chooseSection(event: MouseEvent<HTMLAnchorElement>, next: DashboardSection) {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    openingThread.current = next === "contato" ? event.currentTarget.dataset.conversationId ?? null : null;
     if (section !== next) {
+      const conversation = next === "contato" ? event.currentTarget.dataset.conversationId ?? null : null;
       sounds.play("tap");
+      setThreadId(conversation);
       setSection(next);
-      window.history.pushState(null, "", `#${next}`);
+      window.history.pushState({
+        basedspeakAgenda: next === "aula-ao-vivo",
+        basedspeakConversation: conversation,
+      }, "", `#${next}`);
+    }
+  }
+
+  function closeAgenda() {
+    if (window.history.state?.basedspeakAgenda === true) {
+      window.history.back();
+    } else {
+      window.history.replaceState(null, "", "#jornada");
+      setSection("jornada");
     }
   }
 
@@ -122,11 +124,16 @@ export function Dashboard({ account }: { account: DashboardAccount }) {
     setRefreshNotice("Painel atualizado.");
   }
 
-  function resetReading() {
-    if (!window.confirm("Recomeçar First Day e apagar o avanço da leitura neste navegador?")) return;
+  async function resetReading() {
+    if (!window.confirm("Recomeçar First Day e apagar o avanço desta leitura na sua conta?")) return;
     reading.clear();
-    setNotice("Leitura reiniciada neste navegador.");
-    sounds.play("advance");
+    try {
+      await flushFirstDayReading(accountReading.uid);
+      setNotice("Leitura reiniciada na sua conta.");
+      sounds.play("advance");
+    } catch {
+      setNotice("Não foi possível confirmar a alteração na conta. Atualize o painel para tentar novamente.");
+    }
   }
 
   async function saveName(event: FormEvent<HTMLFormElement>) {
@@ -164,13 +171,13 @@ export function Dashboard({ account }: { account: DashboardAccount }) {
     setProfileError("");
     setProfileNotice("");
     try {
-      await studentWorkspace.flush();
+      await Promise.all([studentWorkspace.flush(), flushFirstDayReading(accountReading.uid)]);
       const response = await fetch("/api/auth/session", { method: "DELETE", credentials: "same-origin" });
       if (!response.ok) throw new Error("Não foi possível sair. Tente novamente.");
       studentWorkspace.reset();
       try { const { logout } = await import("@/client/auth/service"); await logout(); } catch { /* The server session has already ended. */ }
       accountDialog.current?.close();
-      router.replace("/");
+      router.replace("/dashboard");
       router.refresh();
     } catch (cause) {
       setProfileError(cause instanceof Error ? cause.message : "Não foi possível sair. Tente novamente.");
@@ -178,64 +185,52 @@ export function Dashboard({ account }: { account: DashboardAccount }) {
     }
   }
 
-  return <div className="dashboard dashboard-catalog dashboard-catalog-account" data-dashboard-section={section}>
+  const libraryOpen = section === "jornada" || section === "aula-ao-vivo";
+  const sectionLinks = dashboardSections.map(item => <a key={item.id} href={`#${item.id}`}
+    aria-current={section === item.id ? "page" : undefined} onClick={event => chooseSection(event, item.id)}>{item.label}</a>);
+  const panelProps = { workspace, disabled: workspaceState.status !== "ready", error: workspaceState.error, onRetry: refreshDashboard };
+
+  return <div className="dashboard dashboard-catalog dashboard-catalog-account dashboard-arc" data-dashboard-section={section}>
     <a className="catalog-skip" href="#meu-painel">Pular para o conteúdo</a>
-    <CatalogHeader home="/dashboard">
-      {firstName && <p>{firstName}</p>}
-      {sections.map(item => <a key={item.id} href={`#${item.id}`} aria-current={section === item.id ? "page" : undefined} onClick={event => chooseSection(event, item.id)}>{item.label}</a>)}
+    <CatalogHeader home="/dashboard" desktopLinks={sectionLinks.slice(0, 3)}>
+      {sectionLinks}
       <div className="app-menu-divider"/>
       <button type="button" className="app-menu-action" disabled={workspaceState.status === "loading"} onClick={() => void refreshDashboard()}><RefreshCw size={17} aria-hidden="true"/>Atualizar painel</button>
       <button type="button" className="app-menu-action" onClick={openSettings}><Settings2 size={17} aria-hidden="true"/>Configurações</button>
       <button type="button" className="app-menu-action" onClick={openAccount}><UserRound size={17} aria-hidden="true"/>Minha conta</button>
     </CatalogHeader>
 
-    <main id="meu-painel" className="catalog-main catalog-wrap" aria-busy={workspaceState.status === "loading"}>
-      <h1 className="dashboard-sr-only">Meu painel</h1>
+    <main id="meu-painel" className="arc-main" aria-busy={workspaceState.status === "loading"}>
+      {!libraryOpen && <h1 className="dashboard-sr-only">Meu painel</h1>}
       {workspaceState.error && <div className="student-status" role="alert"><span>{workspaceState.error}</span><button type="button" onClick={() => void refreshDashboard()}>Tentar novamente</button></div>}
       {(workspaceState.saving || workspaceState.notice) && <p className="student-status" role="status">{workspaceState.saving ? "Salvando seu avanço…" : workspaceState.notice}</p>}
 
-      <div ref={activePanel} id={section === "contato" || section === "aula-ao-vivo" ? `panel-${section}` : section}>
-        {section === "jornada" ? <>
-          <FirstDayCatalog position={reading.progress.position} demoCompleted={reading.progress.demoCompleted}/>
-          <section className="catalog-account-overview" aria-label="Resumo da minha conta">
-            <article className="student-progress-card">
-              <span><CalendarDays size={17} aria-hidden="true"/> Minha aula ao vivo</span>
-              <p>{currentBooking ? LIVE_CLASS_LABELS[currentBooking.status] : "Consulte sua agenda."}</p>
-              {currentBooking && <time dateTime={currentBooking.start}>{liveClassDate(currentBooking.start, currentBooking.timezone)}</time>}
-              <a className="student-progress-cta" href="#aula-ao-vivo" onClick={event => chooseSection(event, "aula-ao-vivo")}>Ver minha aula<ArrowUpRight size={15} aria-hidden="true"/></a>
-            </article>
-            <article className="student-progress-card">
-              <span><MessageCircle size={17} aria-hidden="true"/> Fale com o professor</span>
-              <p>{latestReply ? <BrowserText>{latestReply.subject}</BrowserText> : "Envie mensagem ou acompanhe suas conversas."}</p>
-              <a className="student-progress-cta" href="#contato" data-conversation-id={latestReply?.id} onClick={event => chooseSection(event, "contato")}>{latestReply ? "Ler resposta" : "Conversas"}<ArrowUpRight size={15} aria-hidden="true"/></a>
-            </article>
-          </section>
+      <div ref={activePanel} className={libraryOpen ? "arc-library" : undefined} id={section === "contato" || section === "aula-ao-vivo" ? `panel-${section}` : section}>
+        {libraryOpen ? <>
+          <StoryArc progress={reading.progress} primary/>
+          <StudySpace study={study} booking={currentBooking} conversation={latestConversation} onNavigate={chooseSection}/>
+          {section === "aula-ao-vivo" && <StudyAgenda {...panelProps} onClose={closeAgenda}/>}
         </> : section === "avanco" ? <section className="catalog-account-pane" aria-labelledby="catalog-progress-title">
           <div className="student-section-heading"><h2 id="catalog-progress-title" tabIndex={-1}>Meu avanço</h2></div>
           <article className="student-progress-card">
             <span lang="en">First Day</span>
-            <p>{reading.progress.demoCompleted ? "Demo completa" : scene ? `Página ${reading.progress.position} de ${pages.length} · ${scene.title}` : "Você ainda não começou a ler."}</p>
-            <progress value={reading.progress.demoCompleted ? pages.length : Math.max(0, reading.progress.position)} max={pages.length}
-              aria-label={reading.progress.demoCompleted ? "Progresso de First Day" : "Página atual de First Day"}/>
-            <p>A leitura fica salva neste navegador.</p>
+            <p>{study.finished ? "Demo completa" : scene ? `Página ${folio} de ${study.total} · ${scene.title}` : "Você ainda não começou a ler."}</p>
+            <progress value={study.completed} max={study.total} aria-label="Páginas concluídas de First Day"/>
+            <p>{study.completed} de {study.total} páginas concluídas.</p>
           </article>
-          {previousCompleted > 0 && previousTotal > 0 && <article className="student-progress-card catalog-previous-progress">
-            <span>Histórico da conta</span>
-            <p>{previousCompleted} de {previousTotal} etapas concluídas no percurso anterior.</p>
-          </article>}
         </section> : section === "atividades" ? <section className="catalog-account-pane" aria-labelledby="catalog-activities-title">
           <div className="student-section-heading"><h2 id="catalog-activities-title" tabIndex={-1}>Minhas atividades</h2></div>
           {workspace?.activities.length ? <ol className="student-activities">{workspace.activities.map(activity => <li key={activity.id}><span className="student-activity-icon"><BookOpen size={17} aria-hidden="true"/></span><div><strong><BrowserText>{activity.title}</BrowserText></strong><time dateTime={activity.at}>{formatStudentDate(activity.at)}</time></div></li>)}</ol>
             : <div className="student-empty"><BookOpen size={24} aria-hidden="true"/><p>Ainda não há atividades registradas.</p></div>}
-        </section> : <LessonAccountPanels section={section === "aula-ao-vivo" ? "live" : "teacher"} account={account}/>}
+        </section> : <StudyConversations {...panelProps} initialThreadId={threadId} onBack={event => chooseSection(event, "jornada")}/>}
       </div>
       <p className="dashboard-sr-only" role="status">{refreshNotice}</p>
     </main>
     <dialog ref={settings} className="dashboard-dialog" aria-labelledby="lesson-dashboard-settings-title">
       <div className="dashboard-dialog-heading"><h2 id="lesson-dashboard-settings-title">Configurações</h2><button type="button" className="dashboard-icon-button" aria-label="Fechar configurações" onClick={() => settings.current?.close()}><X size={19} aria-hidden="true"/></button></div>
       <label className="dashboard-toggle"><span><Bell size={16} aria-hidden="true"/> Sons de confirmação do painel</span><input type="checkbox" checked={!sounds.muted} onChange={() => { const wasMuted = sounds.muted; sounds.toggleMuted(); if (wasMuted) sounds.play("tap"); }}/></label>
-      <button type="button" className="dashboard-primary" disabled={!scene} onClick={resetReading}>Recomeçar leitura</button>
-      <p className="dashboard-dialog-note">Reinicia o First Day neste navegador.</p>
+      <button type="button" className="dashboard-primary" disabled={!scene && !study.completed && !reading.progress.tutorialSeen} onClick={() => void resetReading()}>Recomeçar leitura</button>
+      <p className="dashboard-dialog-note">Reinicia o First Day nesta conta em todos os dispositivos.</p>
       {notice && <p className="dashboard-dialog-note" role="status">{notice}</p>}
     </dialog>
     <dialog ref={accountDialog} className="dashboard-dialog" aria-labelledby="lesson-account-title" aria-busy={Boolean(profileBusy)} onCancel={event => { if (profileBusy) event.preventDefault(); }}>
@@ -246,7 +241,9 @@ export function Dashboard({ account }: { account: DashboardAccount }) {
         <label className="dashboard-field">E-mail<input type="email" value={workspace?.account.email ?? account.email} readOnly/></label>
         <button type="submit" className="dashboard-primary">{profileBusy === "save" ? <><LoaderCircle size={16} aria-hidden="true"/>Salvando…</> : "Salvar nome"}</button>
       </fieldset></form>
-      <GuestProgressImport state={workspaceState}/>
+      {workspace?.account.id === accountReading.uid && workspaceState.status === "ready" &&
+        (workspace.account.status === "active" || workspace.account.status === "pending") &&
+        <FirstDayGuestImport account={accountReading} email={account.email || account.name}/>}
       <button type="button" className="dashboard-signout" disabled={Boolean(profileBusy)} onClick={() => void signOut()}><LogOut size={16} aria-hidden="true"/>{profileBusy === "logout" ? "Saindo…" : "Sair da conta"}</button>
       {profileError && <p className="dashboard-form-error" role="alert">{profileError}</p>}
       {profileNotice && <p className="dashboard-dialog-note" role="status">{profileNotice}</p>}

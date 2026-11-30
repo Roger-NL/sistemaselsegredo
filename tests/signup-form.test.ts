@@ -10,7 +10,7 @@ describe("new student account entry", () => {
     const html = renderToStaticMarkup(createElement(SignupForm, { initialMode: "signup" }));
     expect(html).toContain("sem cadastro nem aprovação");
     expect(html).toContain("recursos do seu painel");
-    expect(html).toContain("O progresso do gibi fica neste navegador.");
+    expect(html).toContain("Com uma conta, você pode retomar sua leitura em outro dispositivo.");
     expect(html).toContain("Continuar com Google");
     expect(html).toContain("Criar conta e continuar");
     expect(html).not.toContain('name="name"');

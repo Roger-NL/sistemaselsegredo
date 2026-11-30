@@ -106,7 +106,7 @@ describe("visible owner account on a second device", () => {
 
   it("clears booking and contact UI on the owner's new epoch, ignoring an older booking response", async () => {
     const booking = { id: "old-booking", userId: "owner", studentName: "QA", studentEmail: "qa@example.invalid", revision: 0, status: "pending", start: "2026-12-01T10:00:00Z", end: "2026-12-01T11:00:00Z", timezone: "Europe/Lisbon", reason: "", meetingUrl: "", createdAt: "2026-11-01", updatedAt: "2026-11-01" };
-    const availability = { userId: "owner", eligible: false, completed: 24, total: 24, month: "2026-12", timezone: "Europe/Lisbon", booking, slots: [] };
+    const availability = { userId: "owner", eligible: false, completed: 36, total: 36, month: "2026-12", timezone: "Europe/Lisbon", booking, slots: [] };
     let oldReply!: (value: Response) => void;
     const fetcher = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(availability), { status: 200 }))
       .mockImplementationOnce(() => new Promise<Response>(resolve => { oldReply = resolve; }))
@@ -126,6 +126,6 @@ describe("visible owner account on a second device", () => {
     expect(container.querySelector<HTMLInputElement>('[name="subject"]')!.value).toBe("");
     await act(async () => oldReply(new Response(JSON.stringify(availability), { status: 200 })));
     expect(container.querySelector(".live-class-booking")).toBeNull();
-    expect(container.textContent).toContain("0 de 24 etapas");
+    expect(container.textContent).toContain("0 de 36 páginas concluídas.");
   });
 });

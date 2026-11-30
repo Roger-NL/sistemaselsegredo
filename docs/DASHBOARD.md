@@ -1,8 +1,19 @@
 # Painel BasedSpeak
 
-## Estado vigente — gestão e aluno conectados
+## Galeria de histórias 9D.1 — critérios de aceite local, 30/11/2026
 
-### Acesso gratuito vigente — 28/10/2026
+Roger aprovou a composição do desktop em `9d1-print-aprovado.png` (1440 × 900 px) e o arco do celular em `cinco-inicios-mobile/02-arco.webp` (780 × 1688 px, equivalente a 390 × 844 a 2×). O GIF `dashboard-9d1-em-uso.gif` documenta a sequência das interações. Esses critérios orientam a implementação e os testes locais da equipe do painel.
+
+- **Entrada e retorno.** A raiz `/` abre `/dashboard`, a biblioteca para visitantes e alunos conectados. O menu, a capa, a conclusão e o reinício completo de First Day também levam a essa biblioteca.
+- **Composição responsiva.** Reproduzir o fundo ameixa, a fonte Barlow, a marca original de quatro traços, as quatro artes e os botões âmbar. No desktop, conferir o cabeçalho com navegação, as proporções das capas, as setas laterais e os dois serviços lado a lado em **Meu espaço de estudo**. No celular, conferir o menu compacto, a capa central e os recortes das vizinhas, as setas junto à ação principal e o acesso à aula ao vivo e às conversas logo abaixo da galeria.
+- **Custo do arco.** Girar as capas com perspectiva e transformações CSS, usando as dependências existentes. O orçamento aprovado é zero vídeos em loop, zero contextos WebGL e zero dependências novas. Reaproveitar a Barlow local e as artes. Conferir no navegador que alternar entre capas já carregadas não baixa novamente as imagens nem consulta outra vez agenda ou mensagens. Com a galeria parada, a rotação também deve parar.
+- **Entrada e movimento reduzido.** Gesto horizontal, botões anterior/próximo e teclas de seta devem selecionar a mesma história e atualizar juntos capa, título, indicador e ação. No desktop, a biblioteca e o espaço de estudo cabem na janela sem rolagem. No celular, a página conserva a rolagem vertical por toque. Com `prefers-reduced-motion: reduce`, a seleção muda diretamente e todos os comandos continuam disponíveis.
+- **Dados do aluno.** Usar o progresso salvo e a disponibilidade do catálogo para determinar a ação de cada história. Usar os horários, agendamentos e mensagens da conta nos respectivos fluxos. Os valores e diálogos das referências ilustram estados possíveis. Conferir a retomada com progresso existente e a apresentação de uma história **Em breve**.
+- **Conferência por tamanho e navegador.** Usar o servidor local da equipe. Comparar o desktop com o print aprovado e o celular com os cinco estados de `arco-mobile-cinco-toques` (próxima capa, menu, rever a aula, aula ao vivo e conversas). Conferir Chrome com teclado e toque emulado e WebKit em viewport móvel. Ao atravessar o breakpoint, verificar que a seleção permanece, que os controles seguem acessíveis e que o arco não cria rolagem horizontal na página.
+
+## Gestão e aluno conectados
+
+### Histórico do acesso gratuito — 28/10/2026
 
 Por orientação de Roger, a demo e o estudo agora são livres por link, sem cadastro ou aprovação. O painel continua exigindo conta, com apresentação no primeiro acesso. A conta nova pode praticar e salvar o avanço imediatamente; o status pendente na gestão representa apenas revisão cadastral. A aula exige conta e 24/24 práticas salvas. Um percurso anônimo pode ser associado explicitamente a uma conta vazia, sem substituir dados existentes. Consulte `ALUNO-INTEGRACAO.md` para o fluxo e suas proteções. A seção seguinte registra o fluxo anterior, substituído por esta orientação.
 

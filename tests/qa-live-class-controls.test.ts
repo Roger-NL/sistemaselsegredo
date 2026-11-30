@@ -6,10 +6,9 @@ import type { StudentWorkspace } from "@/contracts/workspace";
 import type { LiveClassAvailability, LiveClassBooking } from "@/contracts/live-class";
 const mocks = vi.hoisted(() => ({ flush: vi.fn(), refresh: vi.fn(), getSnapshot: vi.fn() }));
 vi.mock("@/features/dashboard/workspace-store", () => ({ studentWorkspace: mocks }));
-import { completeLessonSnapshot } from "./helpers/first-encounters-progress";
 import { StudentLiveClass } from "@/features/live-class/StudentLiveClass";
-const workspace = { account: { id: "qa-student", status: "active" }, learning: { studyCompleted: 49, studyTotal: 49, lessonSnapshot: completeLessonSnapshot() } } as StudentWorkspace;
-const availability: LiveClassAvailability = { userId: "qa-student", eligible: true, completed: 49, total: 49, month: "2026-11", timezone: "Europe/Lisbon", booking: null, slots: [
+const workspace = { account: { id: "qa-student", status: "active" }, learning: { studyCompleted: 0, studyTotal: 49, lessonSnapshot: null } } as StudentWorkspace;
+const availability: LiveClassAvailability = { userId: "qa-student", eligible: true, completed: 36, total: 36, month: "2026-11", timezone: "Europe/Lisbon", booking: null, slots: [
   { start: "2026-11-12T10:00:00Z", end: "2026-11-12T11:00:00Z", day: "2026-11-12", time: "10:00" },
   { start: "2026-11-13T11:00:00Z", end: "2026-11-13T12:00:00Z", day: "2026-11-13", time: "11:00" },
 ] };
@@ -29,6 +28,22 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
 async function mount() { await act(async () => root.render(createElement(StudentLiveClass, { workspace, disabled: false }))); }
 describe("agenda — controles do aluno", () => {
+  it("abre a agenda no painel e mostra o pedido pendente após solicitar um horário", async () => {
+    const onCloseDashboard = vi.fn();
+    await act(async () => root.render(createElement(StudentLiveClass, { workspace, disabled: false, onCloseDashboard })));
+    const dialog = container.querySelector("dialog")!;
+    expect(dialog.open).toBe(true);
+    expect(dialog.textContent).toContain("Vamos marcar?");
+    await click(container.querySelector<HTMLButtonElement>('[aria-label="Dia 13"]')!);
+    await click(find("11:00"));
+    fetchMock.mockResolvedValueOnce(response({ booking }));
+    await click(find("Solicitar este horário"));
+    expect(dialog.open).toBe(true);
+    expect(dialog.textContent).toContain("Aguardando confirmação");
+    expect(dialog.textContent).not.toContain("Solicitar este horário");
+    expect(dialog.querySelector('a[target="_blank"]')).toBeNull();
+    expect(onCloseDashboard).not.toHaveBeenCalled();
+  });
   it("limpa a escolha ao trocar de dia e envia o horário escolhido apenas após flush", async () => {
     await mount(); await click(find("Agendar minha aula"));
     expect(find("Solicitar este horário").disabled).toBe(true);

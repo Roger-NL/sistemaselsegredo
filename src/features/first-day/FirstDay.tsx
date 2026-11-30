@@ -1,7 +1,6 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Fragment, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
@@ -21,6 +20,11 @@ import { PartTwoMoment } from "./PartTwoMoment";
 import { SequelMoment } from "./SequelMoment";
 import { getSequelSteps } from "./sequel-content";
 import { ChapterOpening, LessonEnding } from "./PartTwoOpening";
+import { FirstDayRouteMenu } from "./FirstDayRouteMenu";
+import { activeFirstDayRouteId, firstDayFolio, firstDayTotalFolios, type FirstDayRouteState } from "./first-day-route";
+import type { FirstDayAccountReading } from "./first-day-account";
+import { useFirstDayStore } from "./first-day-account-store";
+import { createFirstDayRoutePreview } from "./first-day-route-preview";
 import { FirstDayAudioChoice } from "./FirstDayAudioChoice";
 import { FirstDayProgressReset } from "./FirstDayProgressReset";
 import { ChallengeControls } from "./ChallengeControls";
@@ -29,7 +33,7 @@ import { StoryTips } from "./StoryTips";
 import { DubbedText, ReadAlongContext, ReadAlongText } from "./ReadAlongText";
 import { createFirstDayArtCache } from "./first-day-art";
 import { dubChapter, dubEnding, dubPage, dubTutorial, dubTutorialActions } from "./first-day-dub";
-import { chapterOpeningAt, createFirstDayProgressStore, resetFirstDayProgress, type ChallengeAttempt, type ComicChapter, type FirstDayResetTarget } from "./first-day-progress";
+import { chapterOpeningAt, resetFirstDayProgress, type ChallengeAttempt, type ComicChapter, type FirstDayResetTarget } from "./first-day-progress";
 import { capturePanel, curlPanel, getTurnPanel, type PanelCapture } from "./page-curl";
 import { arrivalNarration, coverCopy, coverNarration, dialogue, FIRST_DAY_AUDIO_RATE, seatedNarration, narration, wordVoices } from "./narration";
 import type { DialogueClip, FirstDayVoiceClip, NarrationClip, StudyDialogueClip } from "./narration";
@@ -56,13 +60,12 @@ import "./first-day-tutorial.css";
 import "./part-two.css";
 import "./first-day-sequel.css";
 import "./first-day-challenge-theme.css";
+import "./first-day-frame.css";
+import "./first-day-reading-palette.css";
+import "./first-day-bookend-palette.css";
 
 const previewSounds = createLessonSoundsEngine({ getStorage: () => undefined, playbackRate: FIRST_DAY_AUDIO_RATE });
 const bubbleTarget = "first-day-bubble";
-const finalPage = pages.at(-1);
-const finalNumberedExerciseCount = finalPage && "edition" in finalPage && finalPage.kind === "Desafio" && !finalPage.closing
-  && finalPage.exercises.every(exercise => exercise.scene) ? getSequelSteps(finalPage).length : 0;
-const totalFolios = pages.length + Math.max(0, finalNumberedExerciseCount - 1);
 type VoicePlayer = Pick<ReturnType<typeof useFirstDayNarration>, "playing" | "play" | "stop">;
 
 function wordCount(text: string) {
@@ -413,9 +416,13 @@ function ChallengeMoment({ page, attempt, onAttempt, cue, voice, cleanReading }:
   </LessonDragProvider>;
 }
 
-export function FirstDay() {
+export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountReading } = {}) {
   const router = useRouter();
-  const [progress] = useState(createFirstDayProgressStore);
+  const savedProgress = useFirstDayStore(accountReading);
+  const [preview, setPreview] = useState<ReturnType<typeof createFirstDayRoutePreview> | null>(null);
+  const progress = preview ?? savedProgress;
+  const [routeVisit, setRouteVisit] = useState(0);
+  const originalTutorial = useRef<{ step: PrologueStep | null; count: number; word: string }>({ step: null, count: 0, word: "" });
   const [imageCache] = useState(createFirstDayArtCache);
   const [artStatus, setArtStatus] = useState<"loading" | "retry" | null>(null);
   const navigationRequest = useRef({ id: 0 });
@@ -487,8 +494,7 @@ export function FirstDay() {
   const comic = page && page.part !== 1 && !("edition" in page) ? page : undefined;
   const readingComic = comic ?? sequel;
   const sequelCount = sequel ? counts[sequel.id] ?? 0 : 0;
-  const folio = position === pages.length && finalNumberedExerciseCount > 0
-    ? position + Math.min(sequelCount, finalNumberedExerciseCount - 1) : position;
+  const folio = firstDayFolio(position, sequelCount);
   const sequelSteps = sequel ? getSequelSteps(sequel) : [];
   const sequelStep = sequelSteps[sequelCount];
   const sequelPanels = sequel?.kind === "História" ? sequel.panels : sequel?.kind === "Desafio" ? sequel.closing : undefined;
@@ -532,7 +538,16 @@ export function FirstDay() {
   const forwardLabel = hasNextFrame ? "Próxima" : finalChallenge ? "Concluir aula" : nextPart ? `Ir para a Parte ${nextPart}`
     : challengePage && !cleanReading ? "Continuar a história" : position < pages.length ? "Próxima" : "Voltar à capa";
   const playingCover = narrator.playing === "cover";
-  const openMenu = () => menu.current?.showModal();
+  const activeRouteId = activeFirstDayRouteId({
+    position, tutorialStep: tutorial, chapter: chapterOpening, finished: lessonFinished,
+    count: page && counts[page.id], frame: sequelFrame,
+    round: comicAttempt?.round, solved: page && attempts[page.id]?.result === "correct",
+  });
+  function openMenu() {
+    navigationRequest.current.id++;
+    setArtStatus(null);
+    menu.current?.showModal();
+  }
   const leaveLesson = () => { menu.current?.close(); speech.stop(); paperSound.stop(); };
 
   useLayoutEffect(() => {
@@ -555,11 +570,11 @@ export function FirstDay() {
   }, [imageCache, warmNextSequelExercise, position, sequelCount, editionPortrait]);
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
-  }, [savedPosition, chapterOpening, lessonFinished, tutorial]);
+  }, [savedPosition, chapterOpening, lessonFinished, tutorial, routeVisit]);
   useLayoutEffect(() => {
     for (let node = book.current; node; node = node.parentElement) node.scrollTo?.({ top: 0, behavior: "instant" });
     window.scrollTo({ top: 0, behavior: "instant" });
-  }, [position, chapterOpening, lessonFinished, tutorial]);
+  }, [position, chapterOpening, lessonFinished, tutorial, routeVisit]);
   useLayoutEffect(() => {
     const turn = nextTurn.current;
     nextTurn.current = null;
@@ -664,7 +679,7 @@ export function FirstDay() {
     paperSound.stop();
     progress.update(previous => resetFirstDayProgress(previous, target));
     if (target === "all") {
-      router.replace("/");
+      router.replace("/dashboard");
       return;
     }
     setResetNotice(target);
@@ -698,6 +713,79 @@ export function FirstDay() {
       if (ready.every(Boolean)) go(next, opening);
       else setArtStatus("retry");
     });
+  }
+
+  function visitRoute(target: FirstDayRouteState) {
+    const request = ++navigationRequest.current.id;
+    const destination = pages[target.position - 1];
+    const trial = createFirstDayRoutePreview(savedProgress.getSnapshot(), target);
+    const state = trial.getSnapshot();
+    const current = destination && state.counts[destination.id];
+    const frame = target.kind === "page" ? target.frame : undefined;
+    const attempt = destination && state.attempts[destination.id];
+    const step = target.kind === "tutorial" ? target.tutorialStep : null;
+    menu.current?.close();
+    speech.stop();
+    paperSound.stop();
+
+    function enter() {
+      if (request !== navigationRequest.current.id) return;
+      if (!preview) originalTutorial.current = { step: tutorial, count: practiceCount, word: lookedUp };
+      cancelTurn.current?.();
+      nextTurn.current = null;
+      setArtStatus(null);
+      setUnlockingChallenge(false);
+      setResetNotice(null);
+      setLookedUp("");
+      setPracticeCount(0);
+      setTutorial(step);
+      setRouteVisit(visit => visit + 1);
+      setPreview(trial);
+      const clips = step ? dubTutorial[step] : target.kind === "cover" ? coverNarration
+        : target.kind === "ending" ? dubEnding : target.kind === "opening" ? dubChapter[target.chapter]
+        : dubbedSceneAudio(destination, current, frame, attempt);
+      if (state.sound && clips?.length) playScene(clips);
+    }
+
+    let artFrame = frame;
+    if (target.kind === "page" && destination?.part === 2) {
+      if (destination.kind === "Ação") artFrame = current === destination.words.length ? 1 : 0;
+      if (destination.kind === "Desafio") artFrame = destination.partialRequest && target.solved ? 1 : target.round ?? 0;
+    }
+    const loading = target.kind === "page"
+      ? imageCache.prepare(target.position, artFrame, destination?.kind === "Desafio" ? current : undefined) : null;
+    if (!loading) return enter();
+    setArtStatus("loading");
+    void loading.then(ready => {
+      if (request !== navigationRequest.current.id) return;
+      if (ready.every(Boolean)) enter();
+      else setArtStatus("retry");
+    });
+  }
+
+  function resumeReading() {
+    navigationRequest.current.id++;
+    menu.current?.close();
+    speech.stop();
+    paperSound.stop();
+    cancelTurn.current?.();
+    nextTurn.current = null;
+    setPreview(null);
+    setRouteVisit(visit => visit + 1);
+    setArtStatus(null);
+    setResetNotice(null);
+    setUnlockingChallenge(false);
+    const { step, count, word } = originalTutorial.current;
+    setLookedUp(word);
+    setPracticeCount(count);
+    setTutorial(step);
+    const saved = savedProgress.getSnapshot();
+    if (!saved.sound) return;
+    const destination = pages[saved.position - 1];
+    const clips = step ? dubTutorial[step] : saved.chapterOpening ? dubChapter[saved.chapterOpening]
+      : saved.lessonFinished ? dubEnding : !destination ? coverNarration
+      : dubbedSceneAudio(destination, saved.counts[destination.id], saved.frames?.[destination.id], saved.attempts[destination.id]);
+    if (clips?.length) playScene(clips);
   }
 
   function turnSequelFrame(next: number) {
@@ -853,21 +941,8 @@ export function FirstDay() {
       </div>}
       <button type="button" className="lo-icon" aria-label="Abrir percurso da aula" aria-haspopup="dialog" onClick={openMenu}><MoreHorizontal size={24} aria-hidden="true" /></button>
     </header>}
-    <dialog className="lo-dialog fd-menu" ref={menu} aria-labelledby="fd-menu-title">
-      <div className="fd-menu-heading">
-        <h2 id="fd-menu-title">Percurso</h2>
-        <button type="button" className="lo-icon" aria-label="Fechar menu" onClick={() => menu.current?.close()}><X size={20} aria-hidden="true" /></button>
-      </div>
-      <Link href="/" className="lo-secondary" onClick={leaveLesson}>
-        <ArrowLeft size={16} aria-hidden="true" /> Voltar ao painel
-      </Link>
-      <button type="button" onClick={() => turnTo(0)} aria-current={position === 0 ? "page" : undefined}>Capa</button>
-      <ol>{pages.map((item, index) => <li key={item.id}>
-        <button type="button" onClick={() => turnTo(index + 1)} aria-current={position === index + 1 && !chapterOpening && !lessonFinished ? "page" : undefined}>
-          {item.kind} · {item.title}
-        </button>
-      </li>)}</ol>
-    </dialog>
+    <FirstDayRouteMenu dialogRef={menu} activeId={activeRouteId} onSelect={visitRoute}
+      onLeave={leaveLesson} onResume={preview ? resumeReading : undefined}/>
     {changingAudio && <FirstDayAudioChoice
       required={false} shouldOpen={() => changingAudio}
       onChoose={chooseAudio} onDismiss={() => { setChangingAudio(false); audioMode.current?.focus({ preventScroll: true }); }}
@@ -984,10 +1059,10 @@ export function FirstDay() {
               <RotateCcw size={16} aria-hidden="true" />
               <span>Reiniciar<span className="fd-cover-label-detail"> progresso</span></span>
             </button>
-            <Link href="/" className="lo-secondary fd-cover-tool-menu" onClick={leaveLesson} aria-label="Voltar ao menu principal">
+            <a href="/dashboard" className="lo-secondary fd-cover-tool-menu" onClick={leaveLesson} aria-label="Voltar ao menu principal">
               <ArrowLeft size={16} aria-hidden="true" />
               <span>Menu principal</span>
-            </Link>
+            </a>
           </div>
           <FirstDayForwardButton speech={speechNavigation} onClick={() => progress.getSnapshot().tutorialSeen ? turnTo(1) : showTutorial("intro")}>
             <span><ReadAlongText track="cover" text={coverCopy.start}
@@ -996,10 +1071,10 @@ export function FirstDay() {
           </FirstDayForwardButton>
         </div>
       </div>
-    </section> : <section key={page.id} className={edition ? "fd1-page" : "fd-page"} aria-labelledby="fd-page-title">
+    </section> : <section key={page.id + ":" + routeVisit} className={edition ? "fd1-page" : "fd-page"} aria-labelledby="fd-page-title">
       <div className={edition ? "fd1-progress" : "fd-progress"}>
-        <span>Parte {page.part} de {firstDayPartCount} · {page.kind}</span><span>{folio} / {totalFolios}</span>
-        <progress aria-label="Etapa no percurso" value={folio} max={totalFolios} />
+        <span>Parte {page.part} de {firstDayPartCount} · {page.kind}</span><span>{folio} / {firstDayTotalFolios}</span>
+        <progress aria-label="Etapa no percurso" value={folio} max={firstDayTotalFolios} />
         {edition && !editionPortrait && readingControls}
       </div>
       {edition ? <div className="fd1-heading">

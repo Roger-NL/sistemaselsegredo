@@ -6,7 +6,7 @@ const authScriptSources = "https://accounts.google.com https://apis.google.com";
 const authConnectSources = "https://*.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebaseapp.com https://accounts.google.com";
 const authFrameSources = "https://accounts.google.com https://*.firebaseapp.com";
 
-const contentSecurityPolicy = [
+const appPolicy = [
   "default-src 'self'",
   "base-uri 'self'",
   "object-src 'none'",
@@ -20,7 +20,6 @@ const contentSecurityPolicy = [
   `connect-src 'self' ${authConnectSources}`,
   `frame-src 'self' ${authFrameSources}`,
   "worker-src 'self' blob:",
-  "upgrade-insecure-requests",
 ].join("; ");
 
 const publicDemoCsp = [
@@ -65,7 +64,7 @@ const nextConfig: NextConfig = {
         },
         {
           key: 'Content-Security-Policy',
-          value: contentSecurityPolicy
+          value: `${appPolicy}; upgrade-insecure-requests`
         },
         {
           key: 'Permissions-Policy',
@@ -73,6 +72,12 @@ const nextConfig: NextConfig = {
         }
       ]
     },
+    // WebKit upgrades HTTP assets on localhost too. Keep the local dev server usable over HTTP.
+    ...(process.env.NODE_ENV === "development" ? [{
+      source: "/:path*",
+      has: [{ type: "host" as const, value: "(?:localhost|127\\.0\\.0\\.1)" }],
+      headers: [{ key: "Content-Security-Policy", value: appPolicy }],
+    }] : []),
     ...["/", "/first-day"].map(source => ({ source, headers: [{ key: "Content-Security-Policy", value: publicDemoCsp }] })),
   ]
 };

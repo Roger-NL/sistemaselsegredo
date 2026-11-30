@@ -64,3 +64,9 @@ export function conversationFromData(id: string, data: Record<string, unknown>):
 export function savedStudyCompleted(data: Record<string, unknown> = {}): number {
   return savedLessonProgress(data).completedUnits;
 }
+
+/** Freeze the benefit already earned in the retired course on its first subsequent write. */
+export function priorLiveClassCredit(data: Record<string, unknown> = {}) {
+  if (typeof data.priorLiveClassCredit === "boolean") return data.priorLiveClassCredit;
+  return data.testMode !== true && savedStudyCompleted(data) === LESSON_ACCOUNT_TOTAL;
+}

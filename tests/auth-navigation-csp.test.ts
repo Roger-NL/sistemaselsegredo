@@ -46,6 +46,27 @@ describe("authentication after client-side navigation", () => {
     }
   });
 
+  it.each(["development", "production"] as const)("limits local HTTP assets to the WebKit development preview (%s)", async mode => {
+    vi.stubEnv("NODE_ENV", mode);
+    vi.resetModules();
+    try {
+      const { default: activeConfig } = await import("../next.config");
+      const appRules = (await activeConfig.headers!()).filter(route => route.source === "/:path*");
+      const defaultPolicy = appRules[0].headers.find(header => header.key === "Content-Security-Policy")!.value;
+      expect(defaultPolicy).toContain("upgrade-insecure-requests");
+      if (mode === "production") {
+        expect(appRules).toHaveLength(1);
+      } else {
+        const local = appRules[1];
+        expect(local.has).toEqual([{ type: "host", value: "(?:localhost|127\\.0\\.0\\.1)" }]);
+        expect(local.headers[0].value).toBe(defaultPolicy.replace("; upgrade-insecure-requests", ""));
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
   it("retains an explicit authentication allowlist instead of permitting arbitrary origins", async () => {
     const headers = await config.headers!();
     for (const route of headers) {

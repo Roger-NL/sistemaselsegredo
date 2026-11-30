@@ -1,5 +1,4 @@
 import { ArrowLeft, ArrowRight } from "lucide-react";
-import Link from "next/link";
 import type { RefObject } from "react";
 import { FirstDayForwardButton, type SpeechNavigation } from "./FirstDayForwardButton";
 import { firstDayPartCount } from "./content";
@@ -56,7 +55,7 @@ export function LessonEnding({ titleRef, onBack, onLeave }: SheetProps & {
     </div>
     <nav className="fd1-nav" aria-label="Navegação da página">
       <button type="button" className="lo-secondary" onClick={onBack}><ArrowLeft size={19} aria-hidden="true"/> Rever atividade</button>
-      <Link href="/" className="lo-secondary fd-ending-exit" onClick={onLeave}>Voltar ao painel <ArrowRight size={19} aria-hidden="true"/></Link>
+      <a href="/dashboard" className="lo-secondary fd-ending-exit" onClick={onLeave}>Voltar ao painel <ArrowRight size={19} aria-hidden="true"/></a>
     </nav>
   </section>;
 }

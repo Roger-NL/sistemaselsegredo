@@ -1,0 +1,179 @@
+/* First Day uses the student dashboard's plum frame around warm comic paper. */
+html body .lo-app.fd[data-lesson-theme="comic"][data-first-day-page] {
+  --fd-frame: #29212a;
+  --fd-frame-secondary: #342731;
+  --fd-frame-line: #64505c;
+  --fd-frame-text: #fff3eb;
+  --fd-progress-text: #f6e8ec;
+  --fd-track: #5e4958;
+  --fd-footer: #31252f;
+  --fd-footer-text: #f9edf2;
+  --fd-back: #44333f;
+  --fd-back-line: #8c707c;
+  --fd-action: #ffd17e;
+  --fd-action-ink: #302329;
+  --fd-audio-fill: #483641;
+  --fd-audio-ink: #ffe0a4;
+  --fd-paper: #fff7ed;
+  --fd-text: #322430;
+  --fd-panel-line: #503c48;
+  --fd-note: #f6e5ca;
+  --fd-note-ink: #392c36;
+  --fd-note-line: #d2b38a;
+  --fd-note-edge: #925b70;
+  --fd-bubble: #fff8ee;
+  --fd-bubble-ink: #33262f;
+  --fd-secondary-text: #55404d;
+  --fd-bubble-line: #43313c;
+
+  --ink: var(--fd-text);
+  --paper: var(--fd-paper);
+  --gold: var(--fd-action);
+  --teal: #754f66;
+  --fd-panel: var(--fd-paper);
+  --fd-bar-ink: var(--fd-frame-text);
+  --fd-secondary-ink: var(--fd-secondary-text);
+  --fd1-ink: var(--fd-text);
+  --fd1-paper: var(--fd-paper);
+  --fd1-gold: var(--fd-action);
+  --fd1-narration-paper: var(--fd-note);
+
+  & .fd-header {
+    background: var(--fd-frame);
+    border-color: var(--fd-frame-line);
+    color: var(--fd-frame-text);
+  }
+
+  & .fd-header :is(.brand, .lo-header-name, .lo-icon) {
+    color: var(--fd-frame-text);
+    text-shadow: none;
+  }
+
+  &[data-fd-mobile-header] .fd-header .brand-mark {
+    background: var(--fd-audio-fill);
+    border-color: var(--fd-frame-line);
+    color: var(--fd-frame-text);
+  }
+
+  & .fd-header .lo-header-name { opacity: .88; }
+  & .fd-header .lo-header-divider { border-color: var(--fd-frame-line); }
+  & .fd-header .lo-icon { background: transparent; border-color: transparent; }
+
+  & :is(.fd1-progress, .fd-progress) {
+    background: var(--fd-frame-secondary);
+    border-color: var(--fd-frame-line);
+    color: var(--fd-progress-text);
+  }
+
+  & :is(.fd1-progress, .fd-progress) progress {
+    background: var(--fd-track);
+    accent-color: var(--fd-action);
+  }
+  & :is(.fd1-progress, .fd-progress) progress::-webkit-progress-bar { background: var(--fd-track); }
+  & :is(.fd1-progress, .fd-progress) progress::-webkit-progress-value { background: var(--fd-action); }
+  & :is(.fd1-progress, .fd-progress) progress::-moz-progress-bar { background: var(--fd-action); }
+
+  & .fd-narration-control {
+    background: var(--fd-audio-fill);
+    border-color: var(--fd-frame-line);
+    color: var(--fd-audio-ink);
+    box-shadow: none;
+  }
+
+  & .fd-narration-control[aria-pressed="true"] {
+    background: var(--fd-action);
+    color: var(--fd-action-ink);
+  }
+
+  & .fd1-finished,
+  & .fd-nav,
+  & .fd-chapter-page .fd1-nav,
+  &[data-fd-study] .fd1-nav,
+  &[data-fd-sequel] .fd1-nav {
+    background: var(--fd-footer);
+    border-color: var(--fd-frame-line);
+    color: var(--fd-footer-text);
+  }
+
+  & .fd1-finished { box-shadow: 0 2px 0 var(--fd-panel-line); }
+  & .fd1-nav { border-color: var(--fd-frame-line); }
+
+  & :is(.fd1-nav, .fd-nav) > .lo-secondary:not(.fd-ending-exit) {
+    background: var(--fd-back);
+    border-color: var(--fd-back-line);
+    color: var(--fd-footer-text);
+    box-shadow: 0 2px 0 var(--fd-panel-line);
+  }
+
+  & :is(.fd1-nav, .fd-nav, .fd-audio-choice, .fd-reset-dialog) [data-lesson-button] > .br-button-face {
+    background: var(--fd-action);
+    border-color: var(--fd-action);
+    color: var(--fd-action-ink);
+    box-shadow: 0 2px 0 var(--fd-panel-line);
+  }
+
+  & :is(.fd1-nav, .fd-nav, .fd-reset-dialog) button:disabled:not([data-fd-next-audio]) > .br-button-face {
+    background: #e4dadf;
+    border-color: #ae9ca6;
+    color: #64535e;
+    box-shadow: none;
+  }
+
+  & .fd1-challenge-next-film {
+    background: var(--fd-note);
+    color: var(--fd-note-ink);
+  }
+
+  & .fd1-next-audio-film {
+    background: var(--fd-action);
+    color: var(--fd-action-ink);
+  }
+
+  & .fd1-next-audio-film progress { background: #d8ab69; accent-color: #684558; }
+  & .fd1-next-audio-film progress::-webkit-progress-bar { background: #d8ab69; }
+  & .fd1-next-audio-film progress::-webkit-progress-value { background: #684558; }
+  & .fd1-next-audio-film progress::-moz-progress-bar { background: #684558; }
+
+  & :is(.fd-menu, .fd-audio-choice, .fd-reset-dialog) {
+    background: var(--fd-paper);
+    border-color: var(--fd-panel-line);
+    color: var(--fd-text);
+    box-shadow: 4px 4px 0 var(--fd-panel-line);
+  }
+
+  & :is(.fd-menu, .fd-audio-choice, .fd-reset-dialog)::backdrop { background: rgb(41 33 42 / 60%); }
+  & .fd-menu :is(h2, button, .lo-icon) { color: var(--fd-text); }
+  & .fd-menu .lo-secondary { color: var(--fd-text); background: var(--fd-note); border-color: var(--fd-note-line); }
+  & .fd-menu [aria-current] { background: var(--fd-action); color: var(--fd-action-ink); }
+  & .fd-audio-alternative { border-color: var(--fd-note-line); }
+  & :is(.fd-audio-rating, .fd-audio-alternative span) { color: var(--fd-secondary-text); }
+  & .fd-word-definition { background: var(--fd-frame-secondary); color: var(--fd-frame-text); }
+
+  & :is(.fd-header, .fd1-progress, .fd1-nav, .fd-nav) :is(button, a):focus-visible {
+    outline: 2px solid var(--fd-audio-ink);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) {
+    & .fd-header .lo-icon:hover,
+    & :is(.fd-nav, .fd1-nav) > .lo-secondary:not(.fd-ending-exit, :disabled):hover { background: var(--fd-panel-line); }
+
+    & :is(.fd1-nav, .fd-nav, .fd-audio-choice, .fd-reset-dialog) [data-lesson-button]:enabled:hover > .br-button-face {
+      background: color-mix(in srgb, var(--fd-action) 82%, var(--fd-paper));
+    }
+  }
+
+  & :is(.fd1-nav, .fd-nav, .fd-audio-choice, .fd-reset-dialog) [data-lesson-button]:enabled:active > .br-button-face {
+    box-shadow: none;
+  }
+
+  @media (min-width: 960px) {
+    &[data-first-day-part="1"] .fd1-story > .fd1-scene { background: #30232c; }
+  }
+
+  @media (max-width: 959px) {
+    & .fd1-page > .fd1-nav { background: var(--fd-footer); }
+    /* The compact progress indicator shares a single row with the brand. */
+    & .fd1-page > .fd1-progress { background: var(--fd-frame); }
+  }
+}

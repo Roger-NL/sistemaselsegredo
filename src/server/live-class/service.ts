@@ -1,13 +1,16 @@
 import "server-only";
+import { firstDayReadings } from "@/server/first-day/reading";
+import { storedFirstDayStudy } from "@/features/first-day/first-day-account";
 import { createHash } from "node:crypto";
 import { getAdminDb } from "@/server/firebase";
 import type { RequestPrincipal } from "@/server/auth/principal";
 import { RequestAuthError } from "@/server/auth/request-auth";
 import { assertOnlyKeys, RequestPayloadError } from "@/server/http/request";
 import { consumeRateLimit } from "@/server/http/rate-limit";
-import { accountStatus, savedStudyCompleted, LESSON_ACCOUNT_TOTAL } from "@/server/workspace/validation";
-import { monthKey, monthSlots, offsetMonth } from "@/features/live-class/calendar";
+import { accountStatus, priorLiveClassCredit } from "@/server/workspace/validation";
+import { monthKey, offsetMonth } from "@/features/live-class/calendar";
 import type { LiveClassAvailability, LiveClassBooking } from "@/contracts/live-class";
+import { availableClassSlots } from "./availability";
 import { writeOperationalNotifications } from "@/server/notifications/outbox";
 import { scheduleOperationalNotifications } from "@/server/notifications/background";
 
@@ -27,12 +30,15 @@ function checkedMonth(value: string | null, timezone: string, now = new Date()) 
   return month;
 }
 export async function getLiveClass(principal: RequestPrincipal, requestedMonth: string | null): Promise<LiveClassAvailability> {
-  const timezone = liveClassTimezone(), month = checkedMonth(requestedMonth, timezone);
-  const [user, saved, existing] = await Promise.all([profile(principal.uid).get(), learning(principal.uid).get(), bookings().doc(principal.uid).get()]);
-  const completed = savedStudyCompleted(saved.data()), total = LESSON_ACCOUNT_TOTAL;
-  const eligible = saved.data()?.testMode !== true && user.exists && ["active", "pending"].includes(accountStatus(user.data()?.accountStatus)) && completed === total;
+  const timezone = liveClassTimezone(), now = new Date(), month = checkedMonth(requestedMonth, timezone, now);
+  const [user, saved, reading, existing] = await Promise.all([
+    profile(principal.uid).get(), learning(principal.uid).get(), firstDayReadings().doc(principal.uid).get(), bookings().doc(principal.uid).get(),
+  ]);
+  const { completed, total, finished } = storedFirstDayStudy(reading.data()?.snapshot);
+  const eligible = saved.data()?.testMode !== true && user.exists && ["active", "pending"].includes(accountStatus(user.data()?.accountStatus))
+    && (finished || priorLiveClassCredit(saved.data()));
   const booking = existing.exists ? existing.data() as LiveClassBooking : null;
-  let slots = eligible && (!booking || booking.status === "cancelled") ? monthSlots(month, timezone) : [];
+  let slots = eligible && (!booking || booking.status === "cancelled") ? await availableClassSlots(month, timezone, now) : [];
   if (slots.length) {
     const reserved = await locks().where("month", "==", month).get();
     const taken = new Set(reserved.docs.map(doc => doc.data().start as string));
@@ -46,19 +52,29 @@ export async function bookLiveClass(principal: RequestPrincipal, body: Record<st
   await consumeRateLimit({ namespace: "free-class-booking", identifier: principal.uid, limit: 20, windowMs: 600_000 });
   const timezone = liveClassTimezone(), now = new Date();
   const month = checkedMonth(monthKey(new Date(body.start), timezone), timezone, now);
-  const slot = monthSlots(month, timezone, now).find(slot => slot.start === body.start);
-  if (!slot) throw new RequestPayloadError("Esse horário não está mais disponível. Escolha outro.", 409);
-  const ref = bookings().doc(principal.uid), lock = locks().doc(lockId(slot.start));
+  const start = body.start;
+  // Do not hold Firestore locks while waiting for the calendar. A retry of an
+  // existing booking must still return its receipt even during an outage.
+  const availability = await availableClassSlots(month, timezone, now, start)
+    .then(slots => ({ slot: slots[0], error: null }), (failure: unknown) => ({ slot: undefined, error: failure }));
+  const ref = bookings().doc(principal.uid), lock = locks().doc(lockId(start));
   const result = await getAdminDb().runTransaction(async tx => {
-    const [user, saved, previous, held] = await Promise.all([tx.get(profile(principal.uid)), tx.get(learning(principal.uid)), tx.get(ref), tx.get(lock)]);
+    const [user, saved, reading, previous, held] = await Promise.all([
+      tx.get(profile(principal.uid)), tx.get(learning(principal.uid)), tx.get(firstDayReadings().doc(principal.uid)), tx.get(ref), tx.get(lock),
+    ]);
     active(user.exists, user.data());
-    if (saved.data()?.testMode === true) throw new RequestAuthError("Progresso de teste não libera novas reservas. Reinicie como percurso normal para participar.", 403);
-    if (savedStudyCompleted(saved.data()) !== LESSON_ACCOUNT_TOTAL) throw new RequestAuthError("Conclua as 49 etapas da Aula 1, incluindo o teste, para agendar sua aula gratuita.", 403);
     const current = previous.exists ? previous.data() as LiveClassBooking : null;
     if (current && current.status !== "cancelled") {
-      if (current.start === slot.start && ["pending", "confirmed"].includes(current.status)) return { booking: current, notificationIds: [] };
+      if (current.start === start && ["pending", "confirmed"].includes(current.status)) return { booking: current, notificationIds: [] };
       throw new RequestPayloadError("Você já tem uma aula gratuita registrada. Confira seu agendamento.", 409);
     }
+    if (saved.data()?.testMode === true) throw new RequestAuthError("O modo de teste não permite solicitar uma aula.", 403);
+    if (!storedFirstDayStudy(reading.data()?.snapshot).finished && !priorLiveClassCredit(saved.data())) {
+      throw new RequestAuthError("Conclua First Day para agendar sua aula gratuita.", 403);
+    }
+    if (availability.error) throw availability.error;
+    const slot = availability.slot;
+    if (!slot || Date.parse(slot.start) <= Date.now()) throw new RequestPayloadError("Esse horário não está mais disponível. Escolha outro.", 409);
     if (held.exists) throw new RequestPayloadError("Esse horário acabou de ser reservado. Escolha outro.", 409);
     const at = now.toISOString(), data = user.data()!;
     const booking: LiveClassBooking = { id: principal.uid, userId: principal.uid, studentName: String(data.name || principal.email || "Aluno"), studentEmail: principal.email || "", start: slot.start, end: slot.end, timezone, status: "pending", revision: (current?.revision || 0) + 1, createdAt: current?.createdAt || at, updatedAt: at, reason: "", meetingUrl: "" };

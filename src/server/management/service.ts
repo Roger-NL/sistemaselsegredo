@@ -1,4 +1,6 @@
 import "server-only";
+import { firstDayReadings } from "@/server/first-day/reading";
+import { storedFirstDayStudy } from "@/features/first-day/first-day-account";
 import { randomBytes } from "node:crypto";
 import type { LiveClassBooking } from "@/contracts/live-class";
 import type { UserRecord } from "firebase-admin/auth";
@@ -7,7 +9,7 @@ import type { RequestPrincipal } from "@/server/auth/principal";
 import { RequestAuthError } from "@/server/auth/request-auth";
 import { consumeRateLimit } from "@/server/http/rate-limit";
 import type { Activity, AdminAction, AdminState, AdminUser, ManagementMutationResult } from "@/contracts/management";
-import { accountStatus, conversationFromData, iso, learningFromData, savedStudyCompleted } from "@/server/workspace/validation";
+import { accountStatus, conversationFromData, iso, learningFromData, priorLiveClassCredit } from "@/server/workspace/validation";
 import { conversationsRef, learningRef, studentActivityRef, userRef } from "@/server/workspace/service";
 
 const auditRef = () => getAdminDb().collection("management_activity");
@@ -19,34 +21,36 @@ async function allAuthUsers() {
   do { const page = await getAdminAuth().listUsers(1000, token); users.push(...page.users); token = page.pageToken; } while (token);
   return users;
 }
-export function managementUser(identity: UserRecord, savedProfile?: Record<string, unknown>, rawLearning: Record<string, unknown> = {}, liveClass: LiveClassBooking | null = null): AdminUser {
+export function managementUser(identity: UserRecord, savedProfile?: Record<string, unknown>, rawLearning: Record<string, unknown> = {}, liveClass: LiveClassBooking | null = null, firstDay?: Record<string, unknown>): AdminUser {
   const learning = learningFromData(rawLearning);
   const profile = savedProfile || {};
   const recordedStatus = savedProfile ? accountStatus(profile.accountStatus) : "pending";
   const status = identity.disabled ? recordedStatus === "rejected" ? "rejected" : "suspended" : recordedStatus;
-  const studyCompleted = learning.testMode ? 0 : savedStudyCompleted(rawLearning);
+  const { completed: studyCompleted, total: studyTotal, finished } = storedFirstDayStudy(firstDay?.snapshot);
+  const percent = Math.round(studyCompleted * 100 / studyTotal);
   const booking = liveClass?.userId === identity.uid ? liveClass : null;
   return {
     id: identity.uid, name: typeof profile.name === "string" && profile.name.trim() ? profile.name : identity.displayName || identity.email || "Sem nome",
     email: identity.email || "", role: identity.customClaims?.admin === true ? "manager" : "student",
     status,
     createdAt: iso(identity.metadata.creationTime), lastLoginAt: iso(profile.lastLoginDate) || iso(identity.metadata.lastSignInTime),
-    progress: learning.testMode ? 0 : learning.demoPercent,
-    testMode: learning.testMode === true, demoPercent: learning.testMode ? 0 : learning.demoPercent, studyCompleted, studyTotal: learning.studyTotal,
-    conversation: null, lastLearningAt: learning.updatedAt, liveClass: booking,
-    canBookLiveClass: !learning.testMode && ["active", "pending"].includes(status) && studyCompleted === learning.studyTotal && (!booking || booking.status === "cancelled"),
+    progress: percent,
+    testMode: learning.testMode, demoPercent: percent, studyCompleted, studyTotal,
+    conversation: null, lastLearningAt: iso(firstDay?.updatedAt) ?? learning.updatedAt, liveClass: booking,
+    canBookLiveClass: !learning.testMode && ["active", "pending"].includes(status) && (finished || priorLiveClassCredit(rawLearning)) && (!booking || booking.status === "cancelled"),
     loginResetAt: iso(profile.loginResetAt), notes: typeof profile.managementNotes === "string" ? profile.managementNotes : "",
   };
 }
 export async function getManagementSnapshot(principal: RequestPrincipal): Promise<AdminState> {
-  const [identities, profiles, learning, activity, conversations, liveClasses] = await Promise.all([
+  const [identities, profiles, learning, activity, conversations, liveClasses, firstDay] = await Promise.all([
     allAuthUsers(), getAdminDb().collection("users").get(), getAdminDb().collection("learning_states").get(),
-    auditRef().orderBy("at", "desc").limit(150).get(), conversationsRef().get(), getAdminDb().collection("demo_live_classes").get(),
+    auditRef().orderBy("at", "desc").limit(150).get(), conversationsRef().get(), getAdminDb().collection("demo_live_classes").get(), firstDayReadings().get(),
   ]);
   const profilesById = new Map(profiles.docs.map(doc => [doc.id, doc.data()]));
   const learningById = new Map(learning.docs.map(doc => [doc.id, doc.data()]));
   const liveClassesById = new Map(liveClasses.docs.map(doc => [doc.id, doc.data() as LiveClassBooking]));
-  const users = identities.map(identity => managementUser(identity, profilesById.get(identity.uid), learningById.get(identity.uid), liveClassesById.get(identity.uid) || null)).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+  const readingsById = new Map(firstDay.docs.map(doc => [doc.id, doc.data()]));
+  const users = identities.map(identity => managementUser(identity, profilesById.get(identity.uid), learningById.get(identity.uid), liveClassesById.get(identity.uid) || null, readingsById.get(identity.uid))).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
   const current = users.find(user => user.id === principal.uid);
   return { users, activity: activity.docs.map(doc => ({ id: doc.id, ...doc.data() })) as Activity[], conversations: conversations.docs.map(doc => conversationFromData(doc.id, doc.data())).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), currentAccount: { id: principal.uid, name: current?.name || principal.email || "Manager", email: principal.email || "" }, updatedAt: new Date().toISOString() };
 }
@@ -87,10 +91,12 @@ export async function mutateManagement(principal: RequestPrincipal, action: Admi
 
     if (action.type === "reset-progress") {
       await db.runTransaction(async tx => {
-        const ref = learningRef(action.userId), stored = await tx.get(ref);
+        const ref = learningRef(action.userId), readingRef = firstDayReadings().doc(action.userId);
+        const [stored, reading] = await Promise.all([tx.get(ref), tx.get(readingRef)]);
         const previousLearning = learningFromData(stored.data());
-        tx.set(ref, { ...learningFromData(), revision: previousLearning.revision + 1, saveVersion: previousLearning.saveVersion + 1, updatedAt: at });
-        tx.create(auditRef().doc(), audit(principal, target, "Progresso da Aula 1 reiniciado", at));
+        tx.set(readingRef, { snapshot: null, revision: (reading.data()?.revision ?? 0) + 1, updatedAt: at });
+        tx.set(ref, { ...learningFromData(), priorLiveClassCredit: priorLiveClassCredit(stored.data()), revision: previousLearning.revision + 1, saveVersion: previousLearning.saveVersion + 1, updatedAt: at });
+        tx.create(auditRef().doc(), audit(principal, target, "Progresso de First Day reiniciado", at));
         tx.create(studentActivityRef(action.userId).doc(), { kind: "reset", title: "Seu progresso foi reiniciado pela gestão", at });
       });
       return { message: "Progresso reiniciado. As sessões abertas receberão o novo estado ao sincronizar." };

@@ -1,11 +1,17 @@
 "use client";
 
-import { Menu } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { Brand } from "@/components/ui/Brand";
 import "./catalog-header.css";
 
-export function CatalogHeader({ home, children }: { home: string; children: ReactNode }) {
+interface CatalogHeaderProps {
+  home: string;
+  children: ReactNode;
+  desktopLinks?: ReactNode;
+}
+
+export function CatalogHeader({ home, children, desktopLinks }: CatalogHeaderProps) {
   const menu = useRef<HTMLDetailsElement>(null);
   const trigger = useRef<HTMLElement>(null);
 
@@ -23,9 +29,10 @@ export function CatalogHeader({ home, children }: { home: string; children: Reac
     trigger.current?.focus({ preventScroll: true });
   }
 
-  return <header className="app-header catalog-masthead" data-tone="paper">
+  return <header className="catalog-arc-header">
     <Brand href={home}/>
-    <details ref={menu} className="app-header-menu"
+    {desktopLinks && <nav className="catalog-arc-tabs" aria-label="Seções do painel">{desktopLinks}</nav>}
+    <details ref={menu} className="catalog-arc-menu"
       onBlur={event => {
         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
       }}
@@ -35,8 +42,11 @@ export function CatalogHeader({ home, children }: { home: string; children: Reac
           closeAndFocus();
         }
       }}>
-      <summary ref={trigger} aria-label="Menu de navegação"><Menu size={22} aria-hidden="true"/></summary>
-      <nav className="app-menu-panel" aria-label="Menu do BasedSpeak" onClickCapture={event => {
+      <summary ref={trigger} aria-label="Menu de navegação">
+        <Menu className="catalog-menu-open" size={16} aria-hidden="true"/>
+        <X className="catalog-menu-close" size={16} aria-hidden="true"/><span>Menu</span>
+      </summary>
+      <nav className="catalog-arc-dropdown" aria-label="Menu do BasedSpeak" onClickCapture={event => {
         if (event.target instanceof Element && event.target.closest("a[href],button:enabled")) closeAndFocus();
       }}>
         {children}

@@ -55,6 +55,8 @@ afterEach(() => {
 it.each([false, true])("returns to the main menu only when the learner confirms a full reset (%s)", all => {
   localStorage.setItem(storage, JSON.stringify({ pageId: null, sound: false, counts: { "ask-to-sit": 5 } }));
   act(() => root.render(createElement(FirstDay)));
+  expect(container.querySelector('[aria-label="Voltar ao menu principal"]')?.getAttribute("href")).toBe("/dashboard");
+  expect(container.querySelector(".fd-menu a")?.getAttribute("href")).toBe("/dashboard");
   const dialog = container.querySelector<HTMLDialogElement>("#fd-progress-reset")!;
   dialog.showModal = () => { dialog.open = true; };
   dialog.close = () => { dialog.open = false; };
@@ -65,7 +67,7 @@ it.each([false, true])("returns to the main menu only when the learner confirms 
   act(() => dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
   expect(dialog.open).toBe(false);
   expect(JSON.parse(localStorage.getItem(storage)!).counts).toEqual(all ? {} : { "ask-to-sit": 5 });
-  if (all) expect(replace).toHaveBeenCalledExactlyOnceWith("/");
+  if (all) expect(replace).toHaveBeenCalledExactlyOnceWith("/dashboard");
   else expect(replace).not.toHaveBeenCalled();
 });
 
@@ -698,7 +700,7 @@ it("shows the ending in Portuguese and records completion before returning to th
   const ending = container.querySelector("#fd-chapter-title");
   expect(ending?.textContent).toBe("Aula concluída!");
   expect(ending?.getAttribute("lang")).toBe("pt-BR");
-  expect(container.querySelector(".fd-ending-exit")?.getAttribute("href")).toBe("/");
+  expect(container.querySelector(".fd-ending-exit")?.getAttribute("href")).toBe("/dashboard");
   expect(JSON.parse(localStorage.getItem(storage)!)).toMatchObject({ lessonFinished: true, demoCompleted: true });
 });
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement } from "react";
+import { act, createElement, useLayoutEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useFirstDayNarration } from "@/features/first-day/useFirstDayNarration";
@@ -10,7 +10,8 @@ let narration: ReturnType<typeof useFirstDayNarration>;
 const play = vi.fn<() => Promise<void>>();
 
 function Harness() {
-  narration = useFirstDayNarration();
+  const value = useFirstDayNarration();
+  useLayoutEffect(() => { narration = value; }, [value]);
   return null;
 }
 

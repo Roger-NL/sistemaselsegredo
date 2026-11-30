@@ -1,4 +1,6 @@
 import "server-only";
+import { firstDayReadings } from "@/server/first-day/reading";
+import { priorLiveClassCredit } from "@/server/workspace/validation";
 import { LearningConflictError } from "@/server/workspace/conflict";
 import { getAdminDb } from "@/server/firebase";
 import type { RequestPrincipal } from "@/server/auth/principal";
@@ -41,13 +43,18 @@ export async function mutateTestProgress(principal: RequestPrincipal, body: Reco
     const clearJourney = action.action === "reset-all" ? await prepareOwnerJourneyReset(tx, principal.uid) : null;
     const cleanHistory = action.action === "reset-real" ? await tx.get(studentActivityRef(principal.uid).where("kind","==","learning").limit(450)) : null;
     if (cleanHistory && cleanHistory.size >= 450) throw new RequestAuthError("O histórico é grande demais para um reset atômico. Nenhum dado foi alterado.",409);
+    const clearingReading = action.action === "reset-all" || action.action === "reset-real";
+    const reading = clearingReading ? await tx.get(firstDayReadings().doc(principal.uid)) : undefined;
     const changed = applyTestAction(previous,action);
     const next = learningFromData({ ...changed, revision:previous.revision+1, saveVersion:previous.saveVersion+1, updatedAt:new Date().toISOString() });
     if (["reset-all","reset-real","reset-presentation","complete-presentation","complete-all"].includes(action.action)) {
       const revision=Number(profile.data()?.presentationRevision)||0;
       tx.update(userRef(principal.uid), {presentationCompletedAt:["complete-presentation","complete-all"].includes(action.action)?next.updatedAt:null,presentationRevision:revision+1});
     }
-    tx.set(learningRef(principal.uid),next);
+    tx.set(learningRef(principal.uid),{ ...next, priorLiveClassCredit: !clearingReading && priorLiveClassCredit(saved.data()) });
+    if (clearingReading) tx.set(firstDayReadings().doc(principal.uid), {
+      snapshot: null, revision: (reading?.data()?.revision ?? 0) + 1, updatedAt: next.updatedAt,
+    });
     clearJourney?.();
     for (const item of cleanHistory?.docs ?? []) tx.delete(item.ref);
     tx.create(getAdminDb().collection("learning_test_audit").doc(),{userId:principal.uid,action:action.action,fromRevision:previous.revision,toRevision:next.revision,testMode:next.testMode,at:next.updatedAt});

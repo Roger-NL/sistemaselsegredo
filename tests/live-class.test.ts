@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RequestPrincipal } from "@/server/auth/principal";
+import { savedFirstDay } from "./helpers/first-day-study";
 import { accountLesson } from "./helpers/lesson-snapshot";
 import { monthSlots } from "@/features/live-class/calendar";
 
@@ -19,13 +20,16 @@ const memory = vi.hoisted(() => {
     const result = await fn(tx); writes.forEach(write => write()); return result;
   } } };
 });
+const googleBusy = vi.hoisted(() => vi.fn());
+vi.mock("@/server/integrations/google-calendar", () => ({ getTeacherBusyTimes: googleBusy }));
 vi.mock("@/server/firebase", () => ({ getAdminDb: () => memory.db }));
 vi.mock("@/server/http/rate-limit", () => ({ consumeRateLimit: vi.fn(async () => undefined) }));
 import { bookLiveClass, decideLiveClass, getLiveClass, listLiveClasses } from "@/server/live-class/service";
 const student: RequestPrincipal = { uid: "student", email: "student@example.com", role: "student", source: "session_cookie", subscriptionStatus: "free" };
 const manager: RequestPrincipal = { ...student, uid: "manager", role: "admin" };
-function complete(count = 49, uid = student.uid) {
-  memory.docs.set(`learning_states/${uid}`, { lessonSnapshot: accountLesson(count) });
+function complete(count = 36, uid = student.uid) {
+  if (count === 0) memory.docs.delete(`first_day_readings/${uid}`);
+  else memory.docs.set(`first_day_readings/${uid}`, { snapshot: savedFirstDay(count - 31), revision: 1 });
 }
 const now = new Date("2026-10-15T12:30:00Z");
 const start = monthSlots("2026-10", "Europe/Lisbon", now)[0].start;
@@ -37,24 +41,40 @@ describe("free lesson entitlement and real booking lifecycle", () => {
   it("never counts the retired curriculum or stored aggregate percentages", async () => {
     memory.docs.set("learning_states/student", { demoPercent: 100, studyCompleted: 49, studyTotal: 49,
       demoSnapshot: '{"percent":100}', studySnapshot: '{"version":1,"completed":["old-step"]}' });
-    expect(await getLiveClass(student, null)).toMatchObject({ eligible: false, completed: 0, total: 49, slots: [] });
+    expect(await getLiveClass(student, null)).toMatchObject({ eligible: false, completed: 0, total: 36, slots: [] });
     await expect(bookLiveClass(student, { start })).rejects.toMatchObject({ status: 403 });
   });
 
-  it("blocks both the agenda and direct booking at 48/49, regardless of a forged percentage", async () => {
-    complete(48); memory.docs.set("learning_states/student", { ...memory.docs.get("learning_states/student"), studyCompleted: 24, demoPercent: 100 });
-    expect(await getLiveClass(student, null)).toMatchObject({ eligible: false, completed: 48, total: 49, slots: [] });
+  it("preserves an earned account benefit without displaying the retired lesson as First Day", async () => {
+    memory.docs.set("learning_states/student", { lessonSnapshot: accountLesson() });
+    expect(await getLiveClass(student, null)).toMatchObject({ eligible: true, completed: 0, total: 36 });
+    memory.docs.set("learning_states/student", { lessonSnapshot: accountLesson(), priorLiveClassCredit: false });
+    expect(await getLiveClass(student, null)).toMatchObject({ eligible: false, completed: 0 });
+  });
+
+  it("does not unlock from visiting the last page or a completion flag alone", async () => {
+    memory.docs.set("first_day_readings/student", { snapshot: JSON.stringify({ pageId: "see-you-tomorrow-v2-challenge", counts: {}, demoCompleted: true }) });
+    expect((await getLiveClass(student, null)).eligible).toBe(false);
+    await expect(bookLiveClass(student, { start })).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("blocks both the agenda and direct booking at 35/36, regardless of a forged percentage", async () => {
+    complete(35); memory.docs.set("learning_states/student", { ...memory.docs.get("learning_states/student"), studyCompleted: 24, demoPercent: 100 });
+    expect(await getLiveClass(student, null)).toMatchObject({ eligible: false, completed: 35, total: 36, slots: [] });
     await expect(bookLiveClass(student, { start })).rejects.toMatchObject({ status: 403 });
     expect((await listLiveClasses()).bookings).toEqual([]);
   });
   it("never unlocks real booking from synthetic completion and preserves an existing booking", async () => {
-    complete(); memory.docs.set("learning_states/student",{...memory.docs.get("learning_states/student"),testMode:true});
+    memory.docs.set("learning_states/student",{lessonSnapshot:accountLesson(),testMode:true});
+    complete();
+    expect((await getLiveClass(student,null)).eligible).toBe(false);
+    await expect(bookLiveClass(student,{start})).rejects.toMatchObject({status:403});
     const existing={id:student.uid,userId:student.uid,status:"confirmed",start}; memory.docs.set("demo_live_classes/student",existing);
     expect(await getLiveClass(student,null)).toMatchObject({eligible:false,slots:[],booking:existing});
-    await expect(bookLiveClass(student,{start})).rejects.toMatchObject({status:403});
+    expect((await bookLiveClass(student,{start})).booking).toEqual(existing);
     expect(memory.docs.get("demo_live_classes/student")).toEqual(existing);
   });
-  it("unlocks for a free account only after all 49 saved stages and the final test, including supported practices", async () => {
+  it("unlocks for a free account only after all 36 pages and the final challenge, including supported practices", async () => {
     complete(); const result = await getLiveClass(student, null);
     expect(result.eligible).toBe(true); expect(result.slots.length).toBeGreaterThan(24);
     expect(new Set(result.slots.map(s => s.day))).toContain("2026-10-18");
@@ -85,7 +105,7 @@ describe("free lesson entitlement and real booking lifecycle", () => {
   });
   it("prevents another student from reserving a taken slot and hides it from availability", async () => {
     complete(); await bookLiveClass(student, { start });
-    memory.docs.set("users/other", { accountStatus: "active" }); complete(49, "other");
+    memory.docs.set("users/other", { accountStatus: "active" }); complete(36, "other");
     const other = { ...student, uid: "other" };
     expect((await getLiveClass(other, null)).slots.some(slot => slot.start === start)).toBe(false);
     await expect(bookLiveClass(other, { start })).rejects.toMatchObject({ status: 409 });
@@ -124,4 +144,20 @@ it("skips the nonexistent Lisbon hour and never duplicates slots on daylight-sav
   const spring = monthSlots("2027-03", "Europe/Lisbon", new Date("2027-03-01T00:00:00Z"));
   expect(spring.some(slot => slot.day === "2027-03-28" && slot.time === "01:00")).toBe(false);
   expect(new Set(spring.map(slot => slot.start)).size).toBe(spring.length);
+});
+
+it("rechecks a selected hour before booking and keeps its pending receipt during a calendar outage", async () => {
+  complete();
+  vi.stubEnv("GOOGLE_CALENDAR_ID", "teacher-test");
+  googleBusy.mockResolvedValueOnce([]);
+  const offered = (await getLiveClass(student, null)).slots[0];
+  googleBusy.mockResolvedValueOnce([{ from: Date.parse(offered.start), until: Date.parse(offered.end) }]);
+  await expect(bookLiveClass(student, { start: offered.start })).rejects.toMatchObject({ status: 409 });
+  expect((await listLiveClasses()).bookings).toEqual([]);
+
+  googleBusy.mockResolvedValueOnce([]);
+  const original = await bookLiveClass(student, { start: offered.start });
+  googleBusy.mockRejectedValueOnce(new Error("provider offline"));
+  expect(await bookLiveClass(student, { start: offered.start })).toEqual(original);
+  expect((await listLiveClasses()).bookings).toHaveLength(1);
 });

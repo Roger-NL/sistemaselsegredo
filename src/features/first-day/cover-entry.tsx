@@ -13,11 +13,13 @@ export function takeCoverAudio() {
   return player;
 }
 
-export function FirstDayLink({ onClick, ...props }: Omit<ComponentProps<typeof Link>, "href">) {
+export function FirstDayLink({ onClick, reading, ...props }: Omit<ComponentProps<typeof Link>, "href"> & {
+  reading?: { position: number; sound: boolean };
+}) {
   function enter(event: MouseEvent<HTMLAnchorElement>) {
     onClick?.(event);
     if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-    const { position, sound } = createFirstDayProgressStore().getSnapshot();
+    const { position, sound } = reading ?? createFirstDayProgressStore().getSnapshot();
     pending?.pause();
     pending = null;
     if (position > 0 || !sound) return;
