@@ -9,6 +9,7 @@ import { FirstDayLink } from "@/features/first-day/cover-entry";
 import { firstDayFolio, firstDayTotalFolios } from "@/features/first-day/first-day-route";
 import { firstDayStudy } from "@/features/first-day/first-day-account";
 import { firstDayReviewHref, type FirstDayProgress } from "@/features/first-day/first-day-progress";
+import { FirstDayCoverPreview } from "./FirstDayCoverPreview";
 import "./story-arc.css";
 
 const stories = [
@@ -117,6 +118,9 @@ export function StoryArc({ progress, primary = false }: {
       if (count < 2 || event.altKey || event.ctrlKey || event.metaKey || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
       if (event.target instanceof Element && event.target.closest(".story-arc__filters")) return;
       event.preventDefault();
+      if (event.target instanceof Element && event.target.closest(".story-arc__preview-target")) {
+        event.target.closest<HTMLElement>(".story-arc__stage")?.focus({ preventScroll: true });
+      }
       step(event.key === "ArrowRight" ? 1 : -1);
     }}>
     <div className="story-arc__bar">
@@ -129,7 +133,7 @@ export function StoryArc({ progress, primary = false }: {
       </div>
     </div>
     <div className="story-arc__frame">
-      <div className="story-arc__stage" data-solo={count === 1 || undefined} role="group"
+      <div className="story-arc__stage" role="group"
         aria-roledescription="carrossel" aria-label={`Capas das histórias · ${storyCount}`} tabIndex={0}
         onPointerDown={startSwipe} onPointerMove={moveSwipe} onPointerUp={event => finishSwipe(event)}
         onPointerCancel={event => finishSwipe(event, true)}
@@ -147,14 +151,12 @@ export function StoryArc({ progress, primary = false }: {
             const selected = slot === "front";
             const label = entry.available ? firstStatus : "Em breve";
             return <div className="story-arc__book" data-slot={slot} data-story={entry.id} key={entry.id}>
-              <Image className="story-arc__art" src={`/dashboard/${entry.id}.webp`} alt="" fill unoptimized
+              <Image className="story-arc__art" src={`/dashboard/${entry.id}-poster.webp`} alt="" fill unoptimized
                 loading="eager" fetchPriority={entry.available ? "high" : "low"} draggable={false}/>
               <span className="story-arc__spine" aria-hidden="true"><small>{label}</small><b>{entry.title}</b></span>
               {entry.available && <span className="story-arc__flag" aria-hidden="true"><StatusIcon size={13}/>{firstStatus}</span>}
               {selected && entry.available
-                ? demoCompleted
-                  ? <Link href={firstDayReviewHref} className="story-arc__cover-target" tabIndex={-1} aria-label="Rever First Day" prefetch={false}/>
-                  : <FirstDayLink reading={progress} className="story-arc__cover-target" tabIndex={-1} aria-label={`${actionText} · First Day`} prefetch={false}/>
+                ? <FirstDayCoverPreview/>
                 : !selected && <button type="button" className="story-arc__cover-target" aria-label={`Selecionar ${entry.title}`}
                     tabIndex={-1} onClick={event => {
                       event.currentTarget.closest<HTMLElement>(".story-arc__stage")?.focus({ preventScroll: true });

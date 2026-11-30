@@ -145,7 +145,10 @@ html body .dashboard.dashboard-catalog.dashboard-arc[data-dashboard-section="con
 
 @media (min-width: 768px) and (max-height: 830px) {
   .dashboard-arc .catalog-arc-header { min-height: 60px; }
-  .arc-library .story-arc { padding-block-start: 12px; }
+  .arc-library .story-arc {
+    --arc-caption-height: 62px;
+    padding-block-start: 12px;
+  }
   .arc-library .story-arc .story-arc__heading { font-size: clamp(28px, 3vw, 38px); }
   .arc-library .story-arc__stage { --arc-stage-gap: 8px; }
   .arc-library .story-arc__book { inset-block-start: calc(50% + 3px); }
@@ -153,7 +156,7 @@ html body .dashboard.dashboard-catalog.dashboard-arc[data-dashboard-section="con
   .arc-library .story-arc__spine b { font-size: clamp(14px, 2.4cqw, 25px); }
   .arc-library .story-arc__spine small { font-size: clamp(11px, 1.5cqw, 15px); }
   .arc-library .story-arc__details { margin-block-start: 10px; }
-  .arc-library .story-arc__caption { min-height: 0; gap: 2px; }
+  .arc-library .story-arc__caption { gap: 2px; }
   .arc-library .story-arc .story-arc__title { font-size: clamp(27px, 3vw, 38px); }
   .arc-library .story-arc .story-arc__synopsis { font-size: 16px; }
   .arc-library :is(.story-arc__controls, .story-arc__page) { margin-block-start: 6px; }

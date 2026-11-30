@@ -61,8 +61,9 @@ describe("the main account dashboard", () => {
     expect(link("Começar a ler", catalog)?.getAttribute("href")).toBe("/first-day");
     const carousel = catalog.querySelector('[aria-roledescription="carrossel"]')!;
     expect([...carousel.querySelectorAll("button")].map(item => item.getAttribute("aria-label"))).toEqual([
-      "Selecionar Um café, por favor", "Selecionar Do outro lado da rua", "Selecionar Um dia de chuva",
+      "Reproduzir prévia de First Day", "Selecionar Um café, por favor", "Selecionar Do outro lado da rua", "Selecionar Um dia de chuva",
     ]);
+    expect(carousel.querySelector("video")).toBeNull();
     for (const [label, hash] of [["Aula ao vivo", "aula-ao-vivo"], ["Conversas", "contato"]]) {
       const shortcut = [...catalog.querySelectorAll<HTMLAnchorElement>("main a")].find(anchor => anchor.querySelector("h3")?.textContent === label)!;
       const url = new URL(shortcut.getAttribute("href")!, "https://basedspeak.com");
