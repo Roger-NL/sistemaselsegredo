@@ -65,7 +65,6 @@ html body .lo-app.fd[data-first-day-page="tutorial"] {
   --tutorial-ink: var(--fd-text);
   --tutorial-paper: var(--fd-paper);
   --tutorial-veil: color-mix(in srgb, var(--fd-paper) 90%, transparent);
-  background: linear-gradient(var(--tutorial-veil), var(--tutorial-veil)), url("./manga-paper.webp") center / cover;
 }
 
 .fd .fd-tutorial {
