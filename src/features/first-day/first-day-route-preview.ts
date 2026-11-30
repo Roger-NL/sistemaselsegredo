@@ -1,5 +1,5 @@
 import { pages } from "./content";
-import type { FirstDayProgress } from "./first-day-progress";
+import { recordFirstDayPageTurn, type FirstDayProgress } from "./first-day-progress";
 import type { FirstDayRouteState } from "./first-day-route";
 import { getSequelSteps } from "./sequel-content";
 
@@ -43,7 +43,7 @@ export function createFirstDayRoutePreview(saved: FirstDayProgress, target: Firs
       return () => { listeners.delete(listener); };
     },
     update(updater: (value: FirstDayProgress) => FirstDayProgress) {
-      snapshot = updater(snapshot);
+      snapshot = recordFirstDayPageTurn(snapshot, updater(snapshot));
       listeners.forEach(listener => listener());
     },
   };

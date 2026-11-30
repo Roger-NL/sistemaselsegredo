@@ -33,7 +33,7 @@ import { StoryTips } from "./StoryTips";
 import { DubbedText, ReadAlongContext, ReadAlongText } from "./ReadAlongText";
 import { createFirstDayArtCache } from "./first-day-art";
 import { dubChapter, dubEnding, dubPage, dubTutorial, dubTutorialActions } from "./first-day-dub";
-import { chapterOpeningAt, resetFirstDayProgress, type ChallengeAttempt, type ComicChapter, type FirstDayResetTarget } from "./first-day-progress";
+import { chapterOpeningAt, resetFirstDayProgress, type ChallengeAttempt, type ComicChapter, type FirstDayProgress, type FirstDayResetTarget } from "./first-day-progress";
 import { capturePanel, curlPanel, getTurnPanel, type PanelCapture } from "./page-curl";
 import { arrivalNarration, coverCopy, coverNarration, dialogue, FIRST_DAY_AUDIO_RATE, seatedNarration, narration, wordVoices } from "./narration";
 import type { DialogueClip, FirstDayVoiceClip, NarrationClip, StudyDialogueClip } from "./narration";
@@ -70,6 +70,10 @@ type VoicePlayer = Pick<ReturnType<typeof useFirstDayNarration>, "playing" | "pl
 
 function wordCount(text: string) {
   return text.match(/\S+/g)?.length ?? 0;
+}
+
+function shouldWaitForSpeech(progress: FirstDayProgress, pageId?: string) {
+  return !progress.demoCompleted && (!pageId || !progress.readPages?.includes(pageId));
 }
 
 function pageNarration(page: (typeof pages)[number] | undefined): readonly NarrationClip[] {
@@ -426,11 +430,13 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
   const [imageCache] = useState(createFirstDayArtCache);
   const [artStatus, setArtStatus] = useState<"loading" | "retry" | null>(null);
   const navigationRequest = useRef({ id: 0 });
-  const { position: savedPosition, chapterOpening, lessonFinished, counts, attempts, frames, sound, demoCompleted } = useSyncExternalStore(
+  const reading = useSyncExternalStore(
     progress.subscribe, progress.getSnapshot, progress.getServerSnapshot,
   );
+  const { position: savedPosition, chapterOpening, lessonFinished, counts, attempts, frames, sound } = reading;
   const [unlockingChallenge, setUnlockingChallenge] = useState(false);
   const position = Math.max(0, savedPosition);
+  const page = pages[position - 1];
   const portraitReading = useSyncExternalStore(subscribeToCleanReadingMedia, readCleanReadingMedia, () => false);
   const menu = useRef<HTMLDialogElement>(null);
   const [tutorial, setTutorial] = useState<PrologueStep | null>(null);
@@ -462,15 +468,18 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
     paperSound.stop();
     speech.play(clips, pauseMs);
   } };
+  const waitForPageSpeech = shouldWaitForSpeech(reading, tutorial || chapterOpening || lessonFinished ? undefined : page?.id);
   const speechNavigation = {
-    gate: sound && !demoCompleted ? speech.gate : null,
+    gate: sound && waitForPageSpeech ? speech.gate : null,
     resume: speech.resume,
     readProgress: speech.readProgress,
   };
-  function playScene(clips: readonly FirstDayVoiceClip[], append = false, adoptCover = false) {
+  function playScene(clips: readonly FirstDayVoiceClip[], {
+    append = false, adoptCover = false, waitForSpeech = waitForPageSpeech,
+  } = {}) {
     if (!clips.length) return;
     paperSound.stop();
-    speech.playScene(clips, !progress.getSnapshot().demoCompleted, append, adoptCover);
+    speech.playScene(clips, waitForSpeech, append, adoptCover);
   }
   const initialSpeech = useEffectEvent(() => {
     const entry = progress.getSnapshot();
@@ -479,7 +488,10 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
     const clips = entry.chapterOpening ? dubChapter[entry.chapterOpening] : entry.lessonFinished ? dubEnding
       : !currentPage ? coverNarration
       : dubbedSceneAudio(currentPage, entry.counts[currentPage.id], entry.frames?.[currentPage.id], entry.attempts[currentPage.id]);
-    playScene(clips, false, !currentPage);
+    playScene(clips, {
+      adoptCover: !currentPage,
+      waitForSpeech: shouldWaitForSpeech(entry, entry.chapterOpening || entry.lessonFinished ? undefined : currentPage?.id),
+    });
   });
   useEffect(() => {
     let cancelled = false;
@@ -487,7 +499,6 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
     return () => { cancelled = true; };
   }, []);
 
-  const page = pages[position - 1];
   const sequel = page && "edition" in page ? page : undefined;
   const challengePage = page?.kind === "Desafio";
   const activeChallenge = challengePage && !chapterOpening && !lessonFinished && !tutorial;
@@ -630,7 +641,9 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
     const clips = opening ? dubChapter[opening] : finished ? dubEnding : next === 0 ? coverNarration
       : dubbedSceneAudio(destination, destination && counts[destination.id],
         next > position ? 0 : destination && frames?.[destination.id], destination && attempts[destination.id]);
-    if (sound) playScene(clips);
+    if (sound) playScene(clips, {
+      waitForSpeech: shouldWaitForSpeech(progress.getSnapshot(), opening || finished ? undefined : destination?.id),
+    });
     if (sound && !document.hidden) {
       paperSound.play(clips.length > 0);
     }
@@ -744,7 +757,9 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
       const clips = step ? dubTutorial[step] : target.kind === "cover" ? coverNarration
         : target.kind === "ending" ? dubEnding : target.kind === "opening" ? dubChapter[target.chapter]
         : dubbedSceneAudio(destination, current, frame, attempt);
-      if (state.sound && clips?.length) playScene(clips);
+      if (state.sound && clips?.length) playScene(clips, {
+        waitForSpeech: shouldWaitForSpeech(state, target.kind === "page" ? destination?.id : undefined),
+      });
     }
 
     let artFrame = frame;
@@ -785,7 +800,9 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
     const clips = step ? dubTutorial[step] : saved.chapterOpening ? dubChapter[saved.chapterOpening]
       : saved.lessonFinished ? dubEnding : !destination ? coverNarration
       : dubbedSceneAudio(destination, saved.counts[destination.id], saved.frames?.[destination.id], saved.attempts[destination.id]);
-    if (clips?.length) playScene(clips);
+    if (clips?.length) playScene(clips, {
+      waitForSpeech: shouldWaitForSpeech(saved, step || saved.chapterOpening || saved.lessonFinished ? undefined : destination?.id),
+    });
   }
 
   function turnSequelFrame(next: number) {
@@ -865,7 +882,7 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
           ? [...(dub?.rounds?.[sequelCount]?.answer ?? []),
             ...(nextStep ? dub?.rounds?.[sequelCount + 1]?.prompt ?? [] : dub?.complete ?? [])]
           : [...(frame?.answer ?? []), ...(frame?.after ?? [])];
-        if (sound) playScene(clips, true);
+        if (sound) playScene(clips, { append: true });
       }}/>;
     if (page.part !== 1) return <PartTwoMoment key={page.id} page={page} portrait={editionPortrait}
       count={counts[page.id] ?? 0} attempt={attempts[page.id] ?? emptyAttempt} cue={exerciseFeedback}
@@ -874,7 +891,7 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
         if (!sound || page.kind !== "Ação" || count !== page.words.length) return;
         const frame = dubPage(page.id)?.frames?.[0];
         const clips = [...(frame?.answer ?? []), ...(frame?.after ?? [])];
-        playScene(clips, true);
+        playScene(clips, { append: true });
       }}
       onAttempt={attempt => {
         if (attempt.result === "correct") animateChallengeUnlock();
@@ -889,7 +906,7 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
             ? [...(dub?.rounds?.[round]?.answer ?? []), ...(dub?.complete ?? [])]
             : attempt.result === "incorrect" ? dub?.rounds?.[round]?.hint ?? [] : [];
         if (attempt.result === "incorrect") narrator.play(clips);
-        else playScene(clips, true);
+        else playScene(clips, { append: true });
       }} />;
     switch (page.kind) {
       case "Ação":
@@ -897,7 +914,7 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
           onPlace={count => {
             progress.update(previous => ({ ...previous, counts: { ...previous.counts, [page.id]: count } }));
             if (sound && count === page.words.length) {
-              playScene([page.voice], true);
+              playScene([page.voice], { append: true });
             }
           }} />;
       case "Reação":
@@ -913,7 +930,7 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
             if (attempt.result === "correct") animateChallengeUnlock();
             progress.update(previous => ({ ...previous, attempts: { ...previous.attempts, [page.id]: { ...attempt, language: "en" } } }));
             if (sound && attempt.result === "correct" && attempts[page.id]?.result !== "correct") {
-              playScene([page.voice, page.reply.voice], true);
+              playScene([page.voice, page.reply.voice], { append: true });
             }
           }} />;
     }
@@ -953,7 +970,7 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
       if (item.value !== String(practiceCount) || practiced) return;
       setPracticeCount(practiceCount + 1);
       setLookedUp("");
-      if (sound) playScene(dubTutorialActions.drag?.[practiceCount] ?? [practicePieces[practiceCount].voice], true);
+      if (sound) playScene(dubTutorialActions.drag?.[practiceCount] ?? [practicePieces[practiceCount].voice], { append: true });
     }}><section className="fd-tutorial" data-step={tutorial} aria-labelledby="fd-tutorial-title">
       <header className="fd-tutorial-heading">
         <div className="fd-tutorial-folio"><span>Prólogo · Mini tutorial</span><span>{String(tutorialIndex + 1).padStart(2, "0")} / {String(prologueOrder.length).padStart(2, "0")}</span></div>
@@ -978,7 +995,7 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
         {tutorial === "intro" && <div className="fd-tutorial-sample">
           <button type="button" lang="en" className="fd-tutorial-lookup" onClick={() => {
             setPracticeCount(1);
-            if (sound && practiceCount === 0) playScene(dubTutorialActions.intro ?? [prologue.intro.pieces[0].voice], true);
+            if (sound && practiceCount === 0) playScene(dubTutorialActions.intro ?? [prologue.intro.pieces[0].voice], { append: true });
           }}><DubbedText track="tutorial-yes" text={prologue.intro.pieces[0].word}/></button>
           <small lang="pt-BR">{prologue.intro.pieces[0].translation}</small>
         </div>}

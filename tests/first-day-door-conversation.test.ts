@@ -30,6 +30,20 @@ function expectFolio(number: number) {
   expect(progress?.previousElementSibling?.textContent).toBe(`${number} / 36`);
 }
 
+function stubLoadedPageImages() {
+  const requestedImages: string[] = [];
+  vi.stubGlobal("Image", class {
+    onload: (() => void) | null = null;
+    naturalWidth = 1280;
+    decode = async () => {};
+    set src(source: string) {
+      requestedImages.push(source);
+      queueMicrotask(() => this.onload?.());
+    }
+  });
+  return requestedImages;
+}
+
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
@@ -431,17 +445,7 @@ it("translates the question as it is built and unlocks Part 3 only after Ana’s
 
 it.each([[1, 5], [undefined, 4]])("opens question one from the explanation after saved challenge version %s", async (version, completed) => {
   const pageId = "see-you-tomorrow-v2-challenge";
-  const requestedImages: string[] = [];
-  class LoadedImage {
-    onload: (() => void) | null = null;
-    naturalWidth = 1280;
-    decode = async () => {};
-    set src(source: string) {
-      requestedImages.push(source);
-      queueMicrotask(() => this.onload?.());
-    }
-  }
-  vi.stubGlobal("Image", LoadedImage);
+  const requestedImages = stubLoadedPageImages();
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("prefers-reduced-motion"), addEventListener() {}, removeEventListener() {} }));
   localStorage.setItem(storage, JSON.stringify({
     pageId: "see-you-tomorrow-v2-explanation", sound: false, sequelActivityVersion: 2,
@@ -618,8 +622,62 @@ it.each([false, true])("builds and keeps the Portuguese translation of the Engli
   else expect(playScene).not.toHaveBeenCalled();
 });
 
-it.each([false, true])("replays the completed introduction and gates forward only before course completion (%s)", async demoCompleted => {
-  localStorage.setItem(storage, JSON.stringify({ pageId: "meet-ana", sound: true, counts: { "meet-ana": 5 }, demoCompleted }));
+it("lets the learner advance immediately after turning back to a page already read", async () => {
+  stubLoadedPageImages();
+  vi.stubGlobal("Audio", class { pause() {} play() { return Promise.resolve(); } });
+  vi.stubGlobal("scrollTo", vi.fn());
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("prefers-reduced-motion"), addEventListener() {}, removeEventListener() {} }));
+  localStorage.setItem(storage, JSON.stringify({ pageId: "ask-to-sit", sound: true, counts: { "ask-to-sit": 4 }, readPages: [] }));
+  const forward = () => container.querySelector<HTMLButtonElement>(".fd1-nav > [data-lesson-button]")!;
+  const saved = () => JSON.parse(localStorage.getItem(storage)!);
+  gate = "playing";
+  await act(async () => root.render(createElement(FirstDay)));
+  Object.assign(container.querySelector("dialog.fd-menu")!, { close: vi.fn() });
+  expectFolio(1);
+  expect(forward().disabled).toBe(true);
+  expect(forward().dataset.fdNextAudio).toBe("playing");
+
+  gate = null;
+  act(() => root.render(createElement(FirstDay)));
+  expect(forward().disabled).toBe(true);
+  expect(forward().querySelector("#fd1-challenge-next-hint")?.textContent).toBe("Complete o balão");
+  const word = container.querySelector<HTMLButtonElement>('[data-lesson-drag-source="word-4"]')!;
+  const balloon = container.querySelector('[data-lesson-drop="first-day-bubble"]')!;
+  act(() => word.click());
+  gate = "playing";
+  act(() => balloon.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  expect(playScene).toHaveBeenLastCalledWith(["learner-seat"], true, true, false);
+  expect(forward().disabled).toBe(true);
+  expect(forward().dataset.fdNextAudio).toBe("playing");
+  expect(saved().readPages).toEqual([]);
+
+  gate = null;
+  act(() => root.render(createElement(FirstDay)));
+  expect(forward().disabled).toBe(false);
+  gate = "playing";
+  await act(async () => forward().click());
+  expectFolio(2);
+  expect(forward().disabled).toBe(true);
+  expect(forward().dataset.fdNextAudio).toBe("playing");
+  expect(saved().readPages).toEqual(["ask-to-sit"]);
+
+  await act(async () => container.querySelector<HTMLButtonElement>(".fd1-nav > .lo-secondary")!.click());
+  expectFolio(1);
+  expect(playScene).toHaveBeenLastCalledWith(["lunchtime-pt", "empty-chair-pt", "learner-seat"], false, false, false);
+  expect(forward().disabled).toBe(false);
+  expect(forward().dataset.fdNextAudio).toBeUndefined();
+  expect(saved().readPages).toEqual(["ask-to-sit"]);
+
+  await act(async () => forward().click());
+  expectFolio(2);
+  expect(forward().disabled).toBe(true);
+  expect(forward().dataset.fdNextAudio).toBe("playing");
+});
+
+it.each([false, true])("replays the assembled introduction and skips the speech gate after course completion (%s)", async demoCompleted => {
+  localStorage.setItem(storage, JSON.stringify({
+    pageId: "meet-ana", sound: true, counts: { "meet-ana": 5 }, readPages: [], demoCompleted,
+  }));
   gate = "playing";
   await act(async () => root.render(createElement(FirstDay)));
   expect(playScene).toHaveBeenCalledWith(["rafael-sits-pt", "rafael-intro"], !demoCompleted, false, false);
