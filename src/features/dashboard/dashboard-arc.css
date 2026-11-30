@@ -26,17 +26,26 @@ html body .dashboard.dashboard-catalog.dashboard-arc {
 }
 
 .dashboard-arc .catalog-skip {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+
+.dashboard-arc .catalog-skip:focus-visible {
   position: fixed;
-  top: 12px;
+  top: calc(12px + env(safe-area-inset-top, 0px));
   left: var(--arc-gutter);
   z-index: 300;
+  width: auto;
+  height: auto;
   padding: 8px 14px;
-  transform: translateY(calc(-100% - 15px));
+  clip-path: none;
   background: #fff4e7;
   color: #33272e;
 }
-
-.dashboard-arc .catalog-skip:focus { transform: none; }
 
 .dashboard-arc .catalog-account-pane {
   --ink: var(--arc-text);

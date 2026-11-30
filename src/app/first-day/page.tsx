@@ -1,8 +1,10 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { getDashboardIdentity } from "@/server/dashboard/account";
 import { getFirstDayAccountReading } from "@/server/first-day/reading";
 import { FirstDay } from "@/features/first-day/FirstDay";
 import { coverSources, pages, partOnePortraitMedia, storyImage, usesCleanReading } from "@/features/first-day/content";
+
+export const viewport: Viewport = { themeColor: "#29212a" };
 
 export const metadata: Metadata = {
   title: "First Day",

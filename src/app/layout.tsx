@@ -20,7 +20,7 @@ import { InteractionSounds } from "@/components/interaction/InteractionSounds";
 const geist = localFont({ src: "../../node_modules/next/dist/next-devtools/server/font/geist-latin.woff2", variable: "--font-geist-sans", weight: "100 900", style: "normal", display: "swap" });
 
 export const viewport: Viewport = {
-  themeColor: "#f4f0e8",
+  themeColor: "#fff7e8",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",

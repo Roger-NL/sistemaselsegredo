@@ -172,6 +172,7 @@ html body .lo-app.fd[data-lesson-theme="comic"][data-first-day-page] {
   }
 
   @media (max-width: 959px) {
+    & { background-clip: content-box; }
     & .fd1-page > .fd1-nav { background: var(--fd-footer); }
     /* The compact progress indicator shares a single row with the brand. */
     & .fd1-page > .fd1-progress { background: var(--fd-frame); }
