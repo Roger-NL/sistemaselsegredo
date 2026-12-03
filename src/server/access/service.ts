@@ -1,5 +1,26 @@
 import "server-only";
 
+export type SubscriptionAccess = "free" | "premium" | "expired";
+
+export function premiumPeriodActive(expiresAt: unknown, now = Date.now()) {
+  return expiresAt == null || (typeof expiresAt === "string" && Date.parse(expiresAt) > now);
+}
+
+export function resolveSubscriptionAccess(profile?: {
+  subscriptionStatus?: unknown;
+  subscriptionExpiresAt?: unknown;
+  purchasedPlan?: unknown;
+} | null, now = Date.now()): SubscriptionAccess {
+  const status = profile?.subscriptionStatus;
+  if (status === "expired") return "expired";
+
+  // Older lifetime purchases may have a plan but no explicit status.
+  if (profile?.purchasedPlan === "lifetime" && (status == null || status === "premium")) return "premium";
+  if (status !== "premium") return "free";
+
+  return premiumPeriodActive(profile?.subscriptionExpiresAt, now) ? "premium" : "expired";
+}
+
 /** Financial entitlement only. Does not read or write course progress. */
 export function resolvePremiumExpiresAtIso(now = new Date()): string {
   const expiresAt = new Date(now);

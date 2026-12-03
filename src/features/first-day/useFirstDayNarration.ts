@@ -8,6 +8,7 @@ import { takeCoverAudio } from "./cover-entry";
 import { voiceDurations } from "./first-day-voice-durations";
 
 const scenePause = 1_200;
+const clipStallLimit = 8_000;
 
 export type FirstDayAudioGate = "playing" | "resume" | null;
 
@@ -29,6 +30,7 @@ export function useFirstDayNarration() {
   const audio = useRef<HTMLAudioElement | null>(null);
   const playback = useRef<Playback | null>(null);
   const timer = useRef<number | undefined>(undefined);
+  const stallTimer = useRef<number | undefined>(undefined);
   const [readAlong] = useState(createReadAlong);
   const stopFollowing = useRef<(() => void) | undefined>(undefined);
   const [playing, setPlaying] = useState<FirstDayVoiceClip | null>(null);
@@ -36,11 +38,13 @@ export function useFirstDayNarration() {
 
   function clearPlayer() {
     window.clearTimeout(timer.current);
+    window.clearTimeout(stallTimer.current);
     stopFollowing.current?.();
     stopFollowing.current = undefined;
     if (audio.current) {
       audio.current.onended = null;
       audio.current.onerror = null;
+      audio.current.ontimeupdate = null;
       audio.current.pause();
     }
   }
@@ -92,22 +96,48 @@ export function useFirstDayNarration() {
       stopFollowing.current?.();
       stopFollowing.current = readAlong.follow(player, clip);
       const ended = () => {
-        if (playback.current !== current) return;
+        if (playback.current !== current || player.onended !== ended) return;
         if (index + 1 === current.clips.length) { stop(); return; }
+        clearPlayer();
         if (!pauseMs) { next(index + 1); return; }
         current.gapStart = performance.now();
         current.retry = () => next(index + 1);
         timer.current = window.setTimeout(() => next(index + 1), pauseMs);
       };
+      const failed = (reason?: unknown) => {
+        if (playback.current !== current || player.onended !== ended) return;
+        if (reason && typeof reason === "object" && "name" in reason && reason.name === "NotAllowedError") {
+          pause();
+          return;
+        }
+        // A media error can arrive both as an event and as a rejected play promise.
+        ended();
+      };
       player.onended = ended;
-      player.onerror = () => { if (playback.current === current) pause(); };
+      player.onerror = () => failed();
+      let previousTime = player.currentTime;
+      let lastProgressAt = performance.now();
+      function recordProgress() {
+        if (player.currentTime === previousTime) return;
+        previousTime = player.currentTime;
+        lastProgressAt = performance.now();
+      }
+      function checkProgress() {
+        if (playback.current !== current || player.onended !== ended) return;
+        recordProgress();
+        const remaining = clipStallLimit - (performance.now() - lastProgressAt);
+        if (remaining > 0) stallTimer.current = window.setTimeout(checkProgress, Math.ceil(remaining));
+        else failed();
+      }
+      // Some stalled streams emit neither `ended` nor `error`. Keep waiting as long as audio advances.
+      player.ontimeupdate = recordProgress;
+      stallTimer.current = window.setTimeout(checkProgress, clipStallLimit);
       setPlaying(clip);
       setGate(waitForSpeech ? "playing" : null);
+      if (adopted && player.error) { failed(); return; }
       if (adopted && player.ended) { ended(); return; }
       if (!adopted || player.paused) {
-        void player.play()?.catch(() => {
-          if (playback.current === current && player.onended === ended) pause();
-        });
+        void player.play()?.catch(failed);
       }
     }
     next(0, Boolean(existingCover));
@@ -151,10 +181,12 @@ export function useFirstDayNarration() {
       const player = audio.current;
       playback.current = null;
       window.clearTimeout(timer.current);
+      window.clearTimeout(stallTimer.current);
       stopFollowing.current?.();
       if (player) {
         player.onended = null;
         player.onerror = null;
+        player.ontimeupdate = null;
         player.pause();
       }
     };

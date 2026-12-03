@@ -36,7 +36,7 @@ Um cadastro QA pelo serviço real em produção gerou o evento às **16:53:18 UT
 
 O `after()` do Next executa uma tentativa após a resposta ao evento, usando o `waitUntil` da plataforma. Além do evento novo, até dois avisos anteriores já vencidos são processados. O envio HTTP possui timeout de 8 segundos; cada processamento usa no máximo cinco eventos. Não há fila em memória nem daemon.
 
-O endpoint `/api/cron/notifications` exige `CRON_SECRET`. O cron em `vercel.json` roda diariamente às **08:00 UTC**, frequência compatível com Vercel Hobby. O cron diário é uma recuperação adicional e não promete novas tentativas a cada minuto. O botão “Processar pendentes” na ADM permite conferir os avisos vencidos; também respeita os limites, leases e prazos de segurança. O cron só é ativado no deploy de produção.
+As duas rotas de recuperação exigem `CRON_SECRET` e executam o mesmo processamento. Em `vercel.json`, `/api/cron/notifications` roda na janela das **08:00 UTC** e `/api/cron/notifications/retry` na das **20:00 UTC**. Cada agendamento roda uma vez por dia, frequência compatível com Vercel Hobby. As janelas dão à fila outra oportunidade dentro do prazo seguro de 23 horas. O botão “Processar pendentes” na ADM também respeita os limites de processamento e o prazo de segurança. Os agendamentos são ativados no deploy de produção.
 
 Cada aviso tem um ID de evento determinístico, lease transacional de um minuto e uma chave de idempotência no Resend. Após a primeira tentativa, o envelope (remetente, destinatário e conteúdo) fica fixo; trocar o responsável afeta os avisos ainda não iniciados e os próximos eventos, sem modificar uma tentativa incerta.
 

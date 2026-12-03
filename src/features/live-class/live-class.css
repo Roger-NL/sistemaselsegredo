@@ -29,19 +29,61 @@
 .live-class-dialog footer small { font-size:14px; line-height:1.45; }
 .live-class-admin { margin-bottom:30px; }
 .live-class-admin h2 { display:flex; align-items:center; gap:10px; }
-.live-class-admin-toolbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:15px; padding:20px; border-bottom:1px solid var(--admin-line); }
-.live-class-admin-toolbar label,.live-class-admin-decision label { display:grid; gap:6px; font-size:15px; font-weight:600; }
+.live-class-admin-toolbar { display:grid; gap:15px; padding:20px; border-bottom:1px solid var(--admin-line); }
+.live-class-admin-toolbar label,.live-class-admin-month label,.live-class-admin-decision label { display:grid; gap:6px; color:inherit; font-size:14px; font-weight:600; }
 .live-class-admin select,.live-class-admin input,.live-class-admin textarea { max-width:100%; background:#faf8f3; color:#191919; border:1px solid #ccc6ba; border-radius:8px; padding:12px; font:inherit; font-size:16px; }
-.live-class-admin-toolbar p { font-size:15px; line-height:1.45; color:var(--comic-reading-ink, #46554c); }
+.live-class-admin-search { width:min(100%,360px); }
+.live-class-admin-search>span { display:flex; position:relative; align-items:center; }
+.live-class-admin-search svg { position:absolute; left:11px; pointer-events:none; color:var(--admin-muted,#525d53); }
+.live-class-admin-search input { width:100%; padding-inline-start:37px; }
+.live-class-admin-filters { display:flex; flex-wrap:wrap; gap:7px; }
+.live-class-admin-filters button {
+  display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:9px;
+  min-height:44px; padding:7px 11px; border:1px solid #d1d8cc; border-radius:7px;
+  background:#f7f9f3; color:#36483c; font-family:inherit; font-size:13px; font-weight:600; line-height:1.3; cursor:pointer;
+}
+.live-class-admin-filters button[aria-pressed=true] { border-color:var(--admin-green,#344c3d); background:var(--admin-green,#344c3d); color:#fffdf6; }
+.live-class-admin-filters button>span:not([data-ui-text]) { padding:2px 6px; border-radius:4px; background:#344c3d15; font-variant-numeric:tabular-nums; }
+.live-class-admin-filters button[aria-pressed=true]>span:not([data-ui-text]) { background:#ffffff26; }
+.live-class-admin-availability { border-bottom:1px solid var(--admin-line); background:#f6f8f1; }
+.live-class-admin-availability>summary,.live-class-admin-history>summary { cursor:pointer; font-weight:650; color:#354c3b; }
+.live-class-admin-availability>summary { min-height:48px; padding:12px 20px; font-size:14px; }
+.live-class-admin-availability>summary svg { display:inline; vertical-align:-4px; margin-inline:8px; }
+.live-class-admin-month { display:grid; justify-items:start; gap:12px; padding:0 20px 16px; }
+.live-class-admin-month-header,.live-class-admin-availability-error { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.live-class-admin-month-header>strong { font-size:15px; }
+.live-class-admin-month-header button { min-width:44px; min-height:44px; }
+.live-class-admin-month-header button:disabled { opacity:.45; }
+.live-class-admin-times { display:flex; flex-wrap:wrap; gap:6px; padding:0; margin:0; list-style:none; }
+.live-class-admin-times li { color:#3b4a3d; background:#fff; padding:4px 7px; border:1px solid #dbe1d6; border-radius:4px; font-variant-numeric:tabular-nums; }
+.live-class-admin-zone { color:#48574c; font-size:13px; }
+.live-class-admin-feedback { margin:15px 20px; }
 .live-class-admin-list { padding:0 20px; }
-.live-class-admin-item { display:flex; justify-content:space-between; align-items:center; gap:20px; padding:22px 0; border-bottom:1px solid var(--admin-line); }
+.live-class-admin-item { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:start; gap:12px 20px; padding:20px 0; border-bottom:1px solid var(--admin-line); }
 .live-class-admin-item:last-child { border-bottom:0; }
 .live-class-admin-item>div { min-width:0; }
-.live-class-admin-item h3 { margin:10px 0 6px; font-size:20px; font-weight:700; line-height:1.25; }
-.live-class-admin-item p { font-size:15px; line-height:1.45; overflow-wrap:anywhere; margin-block:6px; }
-.live-class-admin-item strong { display:block; margin-top:10px; font-size:16px; font-weight:700; }
-.live-class-admin-item a { display:inline-block; margin-top:10px; font-size:15px; font-weight:600; }
-.live-class-admin-actions { display:flex; flex-wrap:wrap; gap:8px; max-width:330px; }
+.live-class-admin-item h3 { margin:6px 0 2px; font-size:18px; font-weight:700; line-height:1.25; overflow-wrap:anywhere; }
+.live-class-admin-item p { margin:0; font-size:14px; line-height:1.45; overflow-wrap:anywhere; }
+.live-class-admin-person p,.live-class-admin-history p { color:#48564b; }
+.live-class-admin-slot time { font-size:15px; font-weight:700; font-variant-numeric:tabular-nums; }
+.live-class-admin-slot p+p { margin-top:3px; }
+.live-class-admin-slot .live-class-admin-overdue { color:#854137; font-weight:600; }
+.live-class-admin-item a { display:inline-flex; align-items:center; gap:5px; margin-top:6px; font-size:14px; font-weight:600; }
+.live-class-admin-status {
+  display:inline-flex; padding:4px 7px; border:1px solid #dbe2d7; border-radius:4px;
+  background:#f0f3ed; color:#425144; font-size:12px; font-weight:650; line-height:1.2;
+}
+.live-class-admin-status[data-status="pending"] { color:#704e1d; background:#faf0d8; border-color:#f0dfb5; }
+.live-class-admin-status[data-status="confirmed"],.live-class-admin-status[data-status="completed"] { color:#31543e; background:#e7f1e3; border-color:#d7e6d1; }
+.live-class-admin-status[data-status="cancelled"] { color:#823f34; background:#f8eae4; border-color:#eed8cf; }
+.live-class-admin-actions { display:flex; flex-wrap:wrap; gap:8px; grid-column:1/-1; }
+.live-class-admin-actions button { min-height:44px; }
+.live-class-admin-history { grid-column:1/-1; }
+.live-class-admin-history summary { font-size:13px; }
+.live-class-admin-history p:first-of-type { margin-top:7px; }
+.live-class-admin-history ol { margin:7px 0 0; padding-inline-start:20px; }
+.live-class-admin-history li { margin-top:4px; }
+.live-class-admin-history li time { display:block; color:#4e5c50; }
 .live-class-admin-decision { border-top:1px solid var(--admin-line); padding:22px; background:#f0ece3; }
 .live-class-admin-decision h3 { font-size:20px; font-weight:700; margin:0 0 10px; }
 .live-class-admin-decision p { font-size:15px; margin-bottom:14px; }
@@ -49,7 +91,11 @@
 .live-class-admin-decision fieldset>div { display:flex; flex-wrap:wrap; gap:10px; }
 .live-class-admin-decision small { font-size:14px; line-height:1.5; color:var(--comic-reading-ink, #46554c); }
 @media(min-width:900px) { .student-progress-grid { grid-template-columns:repeat(3,minmax(0,1fr))!important; } }
-@media(max-width:640px) { .live-class-admin-item { align-items:flex-start; flex-direction:column; } .live-class-admin .admin-card-heading { flex-direction:column; align-items:flex-start; } .live-class-dialog { --agenda-padding:14px; } .live-class-days { gap:4px; } }
+@media(min-width:1120px) {
+  .live-class-admin-item { grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; }
+  .live-class-admin-actions { grid-column:3; justify-content:flex-end; max-width:310px; }
+}
+@media(max-width:640px) { .live-class-admin-item { grid-template-columns:minmax(0,1fr); } .live-class-admin .admin-card-heading { flex-direction:column; align-items:flex-start; } .live-class-dialog { --agenda-padding:14px; } .live-class-days { gap:4px; } }
 .live-class-days>span { text-align:center; font-size:13px; font-weight:600; color:var(--comic-reading-ink, #46554c); padding-block:4px; }
 .dashboard .live-class-card>.live-class-title { font-size:clamp(24px,2.5vw,34px); line-height:1.14; }
 .dashboard .student-progress-card .live-class-dialog>p { font-size:16px; line-height:1.45; }

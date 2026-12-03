@@ -26,6 +26,7 @@ vi.mock("firebase/firestore", () => ({ doc: vi.fn(), getDoc: mocks.clientProfile
 import { GET as getSession } from "@/app/api/auth/session/route";
 import { PATCH as patchProfile } from "@/app/api/account/profile/route";
 import { login, loginWithGoogle, register } from "@/client/auth/service";
+import { workspaceApi } from "@/server/workspace/http";
 
 const origin = "https://basedspeak.test";
 function getRequest(cookie?: string, authorization?: string) {
@@ -46,7 +47,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.cookie = undefined;
   mocks.verifyCookie.mockResolvedValue({ uid: "student-a", email: "a@example.test", admin: false });
-  mocks.verifyIdToken.mockRejectedValue(new Error("invalid bearer"));
+  mocks.verifyIdToken.mockRejectedValue(Object.assign(new Error("invalid bearer"), { code: "auth/id-token-expired" }));
   mocks.getUser.mockResolvedValue({ disabled: false, customClaims: { admin: false } });
   mocks.doc.mockReturnValue({ get: mocks.getProfile, update: mocks.updateProfile });
   mocks.getProfile.mockResolvedValue({ exists: true, data: () => ({ accountStatus: "active", subscriptionStatus: "free" }) });
@@ -67,7 +68,7 @@ describe("session and account route boundaries", () => {
   });
 
   it("rejects revoked and malformed session cookies, clearing session and legacy cookies", async () => {
-    mocks.verifyCookie.mockRejectedValueOnce(new Error("revoked"));
+    mocks.verifyCookie.mockRejectedValueOnce(Object.assign(new Error("revoked"), { code: "auth/session-cookie-revoked" }));
     const revoked = await getSession(getRequest("revoked-cookie"));
     expect(revoked.status).toBe(401);
     expect(await revoked.json()).toEqual({ authenticated: false });
@@ -98,6 +99,40 @@ describe("session and account route boundaries", () => {
     expect(response.status).toBe(401);
     expect(response.cookies.get("es_auth_session")).toMatchObject({ value: "", maxAge: 0 });
     expect(mocks.updateProfile).not.toHaveBeenCalled();
+  });
+
+  it("preserves the cookie and restores admin access after a Firestore outage", async () => {
+    mocks.verifyCookie.mockResolvedValue({ uid: "admin-a", email: "a@example.test", admin: true });
+    mocks.getUser.mockResolvedValue({ disabled: false, customClaims: { admin: true } });
+    const outage = Object.assign(new Error("unavailable"), { code: 14 });
+    mocks.getProfile.mockRejectedValueOnce(outage).mockRejectedValueOnce(outage);
+    const request = getRequest("valid-admin-cookie");
+    const handler = vi.fn(async () => ({ loaded: true }));
+
+    const status = await getSession(request);
+    expect(status.status).toBe(503);
+    expect(status.headers.get("cache-control")).toBe("private, no-store");
+    expect(status.headers.has("set-cookie")).toBe(false);
+    const interrupted = await workspaceApi(request, { admin: true }, handler);
+    expect(interrupted.status).toBe(503);
+    expect(handler).not.toHaveBeenCalled();
+
+    expect((await getSession(request)).status).toBe(200);
+    expect((await workspaceApi(request, { admin: true }, handler)).status).toBe(200);
+    expect(handler).toHaveBeenCalledOnce();
+  });
+
+  it("preserves the cookie when Firebase reports a public-key fetch failure as an argument error", async () => {
+    mocks.verifyCookie.mockRejectedValueOnce(Object.assign(new Error("Error fetching public keys for Google certs: unavailable"), { code: "auth/argument-error" }));
+    const status = await getSession(getRequest("existing-cookie"));
+    expect(status.status).toBe(503);
+    expect(status.headers.has("set-cookie")).toBe(false);
+    expect(mocks.doc).not.toHaveBeenCalled();
+
+    mocks.verifyCookie.mockRejectedValueOnce(Object.assign(new Error("Decoding Firebase session cookie failed."), { code: "auth/argument-error" }));
+    const malformed = await getSession(getRequest("malformed-cookie"));
+    expect(malformed.status).toBe(401);
+    expect(malformed.cookies.get("es_auth_session")).toMatchObject({ value: "", maxAge: 0 });
   });
 
   it("keeps an edited name out of the newly connected account after a session switch", async () => {

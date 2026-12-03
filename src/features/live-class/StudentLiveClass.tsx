@@ -11,7 +11,7 @@ import type { StudentWorkspace } from "@/contracts/workspace";
 import { LIVE_CLASS_LABELS, liveClassDate, type LiveClassAvailability } from "@/contracts/live-class";
 import { calendarDays, offsetMonth } from "./calendar";
 import { studentWorkspace } from "@/features/dashboard/workspace-store";
-import { flushFirstDayReading } from "@/features/first-day/first-day-account-store";
+import { flushFirstDayReading, hasPendingFirstDayReading } from "@/features/first-day/first-day-account-store";
 import { accountCanPractice } from "@/features/dashboard/practice-access";
 
 export function StudentLiveClass({ workspace, disabled, onCloseDashboard }: {
@@ -37,13 +37,27 @@ export function StudentLiveClass({ workspace, disabled, onCloseDashboard }: {
   const data = receivedData?.userId === uid ? receivedData : null;
   const load = useCallback(async () => {
     const ticket = ++sequence.current;
-    try {
-      await flushFirstDayReading(uid);
+    async function readAvailability(): Promise<LiveClassAvailability> {
       const response = await fetch(`/api/student/live-class${month ? `?month=${month}` : ""}`, { cache: "no-store" });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Não foi possível carregar sua aula.");
       if (result.userId !== uid) throw new Error("A conta conectada mudou. Atualize o painel.");
-      if (ticket === sequence.current) { setData(result); setError(""); }
+      return result;
+    }
+
+    try {
+      let result = await readAvailability();
+      if (ticket !== sequence.current) return;
+      let syncError = "";
+      if (!result.eligible && (!result.booking || result.booking.status === "cancelled") && hasPendingFirstDayReading(uid)) {
+        try { await flushFirstDayReading(uid); }
+        catch (cause) {
+          syncError = cause instanceof Error ? cause.message : "Não foi possível sincronizar o First Day.";
+        }
+        if (ticket !== sequence.current) return;
+        if (!syncError) result = await readAvailability();
+      }
+      if (ticket === sequence.current) { setData(result); setError(syncError); }
     } catch (cause) {
       if (ticket === sequence.current) {
         setData(null);
@@ -73,7 +87,7 @@ export function StudentLiveClass({ workspace, disabled, onCloseDashboard }: {
     if (!choice || busy || disabled || !available) return;
     setBusy(true); setError(""); setNotice("");
     try {
-      await Promise.all([flushFirstDayReading(uid), studentWorkspace.flush()]);
+      await studentWorkspace.flush();
       const response = await fetch("/api/student/live-class", { method: "POST", headers: { "Content-Type": "application/json", "X-Workspace-Uid": uid }, body: JSON.stringify({ start: choice.start }) });
       const result = await response.json();
       if (!response.ok) {

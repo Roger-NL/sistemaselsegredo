@@ -22,12 +22,17 @@ export async function GET(request: NextRequest, { params }: RouteContext<"/first
   const range = request.headers.get("range");
   if (range) requestHeaders.set("Range", range);
 
-  const media = await fetch(`${origin}/first-day/${pathname}`, {
-    headers: requestHeaders,
-    cache: "no-store",
-    redirect: "error",
-    signal: request.signal,
-  });
+  let media: Response;
+  try {
+    media = await fetch(`${origin}/first-day/${pathname}`, {
+      headers: requestHeaders,
+      cache: "no-store",
+      redirect: "error",
+      signal: request.signal,
+    });
+  } catch {
+    return new Response(null, { status: 502, headers: mediaHeaders });
+  }
   if (!media.ok && media.status !== 416) {
     return new Response(null, { status: media.status === 404 ? 404 : 502, headers: mediaHeaders });
   }

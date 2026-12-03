@@ -52,9 +52,10 @@ export async function mutateTestProgress(principal: RequestPrincipal, body: Reco
       tx.update(userRef(principal.uid), {presentationCompletedAt:["complete-presentation","complete-all"].includes(action.action)?next.updatedAt:null,presentationRevision:revision+1});
     }
     tx.set(learningRef(principal.uid),{ ...next, priorLiveClassCredit: !clearingReading && priorLiveClassCredit(saved.data()) });
-    if (clearingReading) tx.set(firstDayReadings().doc(principal.uid), {
-      snapshot: null, revision: (reading?.data()?.revision ?? 0) + 1, updatedAt: next.updatedAt,
-    });
+    if (clearingReading) {
+      const resetRevision = (reading?.data()?.revision ?? 0) + 1;
+      tx.set(firstDayReadings().doc(principal.uid), { snapshot: null, revision: resetRevision, resetRevision, updatedAt: next.updatedAt });
+    }
     clearJourney?.();
     for (const item of cleanHistory?.docs ?? []) tx.delete(item.ref);
     tx.create(getAdminDb().collection("learning_test_audit").doc(),{userId:principal.uid,action:action.action,fromRevision:previous.revision,toRevision:next.revision,testMode:next.testMode,at:next.updatedAt});

@@ -1,0 +1,9 @@
+.admin-inbox-list button .admin-inbox-unread {
+  justify-self: start;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: #f6e5ca;
+  color: #503341;
+  font-weight: 700;
+}
+.admin-inbox .admin-inbox-sync { padding-inline: 16px; }

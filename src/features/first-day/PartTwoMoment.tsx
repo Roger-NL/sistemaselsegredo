@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import { Fragment, useContext, useState, type ReactNode } from "react";
 import { DragSource, DropTarget, LessonDragProvider, useLessonDrag } from "../first-encounters/LessonDrag";
 import type { LessonSoundCue } from "../first-encounters/lesson-sounds";
@@ -12,6 +11,7 @@ import { partOnePortraitMedia, tallComicStripMedia } from "./content";
 import { EnglishWords, MeaningContext } from "./WordMeaning";
 import { DubbedText } from "./ReadAlongText";
 import { ChallengeControls } from "./ChallengeControls";
+import { FirstDayIllustration } from "./FirstDayIllustration";
 import { StoryPanel, type BalloonPrint } from "./StoryPanel";
 
 // Balloon centers and mouths follow the two independently framed editions.
@@ -49,11 +49,12 @@ const unanchored = {
 } satisfies BalloonPrint;
 
 export function StudyArt({ image, portraitImage, strip = false }: PartTwoArt & { strip?: boolean }) {
-  return <picture className="fd1-study-art">
-    <source media={strip ? `${partOnePortraitMedia}, ${tallComicStripMedia}` : partOnePortraitMedia}
-      srcSet={portraitImage.src} width={portraitImage.width} height={portraitImage.height}/>
-    <Image src={image.src} width={image.width} height={image.height} alt={image.alt} loading="eager" unoptimized/>
-  </picture>;
+  return <div className="fd1-study-art">
+    <FirstDayIllustration key={image.src} {...image} loading="eager" sources={
+      <source media={strip ? `${partOnePortraitMedia}, ${tallComicStripMedia}` : partOnePortraitMedia}
+        srcSet={portraitImage.src} width={portraitImage.width} height={portraitImage.height}/>
+    } />
+  </div>;
 }
 
 export function StudyWords({ text, focus, track }: { text: string; focus?: string; track?: FirstDayVoiceClip }) {

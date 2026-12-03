@@ -3,7 +3,7 @@ import { decodeFirstDayProgress, type FirstDayProgress } from "./first-day-progr
 import { firstDayTotalFolios } from "./first-day-route";
 import { getSequelSteps } from "./sequel-content";
 
-export type FirstDayAccountReading = { uid: string; revision: number; snapshot: string | null; testMode?: true };
+export type FirstDayAccountReading = { uid: string; revision: number; snapshot: string | null; resetRevision?: number; testMode?: true };
 
 /** Passive panels are recorded when the reader turns the page. Interactive panels also require their saved answers. */
 export function firstDayStudy(progress: FirstDayProgress) {

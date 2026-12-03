@@ -223,7 +223,7 @@ html body .legal-back { display:inline-flex; align-items:center; gap:6px; min-he
   html body .presentation-study-grid>div { border-width:1px; box-shadow:2px 2px 0 var(--comic-coral); }
 }
 
-/* Management uses the same printed surfaces while keeping its compact data layout. */
+/* Management uses the same paper and status colors. */
 html body :is(.admin-card,.admin-stat,.admin-quick-card,.admin-dialog) {
   background:var(--comic-paper); color:var(--comic-ink); border:2px solid var(--comic-ink);
   border-radius:7px 4px 8px 5px; box-shadow:3px 3px 0 var(--comic-ink);
@@ -231,7 +231,6 @@ html body :is(.admin-card,.admin-stat,.admin-quick-card,.admin-dialog) {
 html body .admin-stat:hover { background:#efc65326; border-color:var(--comic-ink); }
 html body .admin-card-heading { background:#efc65326; border-color:var(--comic-ink); }
 html body .admin-card-heading h2 { color:var(--comic-ink); font-weight:600; }
-html body :is(.admin-quick-card h2,.admin-dialog h2,.admin-inbox-placeholder h2) { font-family:var(--comic-display); font-weight:400; letter-spacing:.025em; }
 html body :is(.admin-stat-heading,.admin-card-heading p,.admin-quick-card>p:not(.admin-eyebrow),.admin-dialog-description,.admin-dialog-note) { color:var(--comic-muted); }
 html body :is(.admin-stat-heading>svg,.admin-quick-icon,.admin-text-button,.admin-eyebrow) { color:var(--comic-teal); }
 html body .admin-stat-footer { color:var(--comic-muted); border-color:#b9b6a4; }
@@ -254,10 +253,8 @@ html body .admin-inbox-list li>button[aria-pressed="true"] { background:#efc6533
 html body .admin-message-list li { background:#fffdf5; border-color:var(--comic-ink); border-radius:7px 7px 7px 2px; }
 html body .admin-message-list li[data-author="manager"] { background:#efc65330; border-color:var(--comic-ink); border-radius:7px 7px 2px 7px; }
 html body .admin-dialog::backdrop { background:#2027229c; }
-html body .admin-login-shell { --ink:var(--comic-ink); --admin-green:var(--comic-teal); --admin-line:var(--comic-ink); background:var(--comic-paper); color:var(--comic-ink); font-family:var(--comic-body),Arial,sans-serif; }
-html body .admin-login-intro { background-color:var(--comic-teal); background-image:radial-gradient(#fff7e824 .7px,transparent .9px); background-size:9px 9px; color:var(--comic-paper); }
-html body .admin-login-intro h1,html body .admin-login-form h2 { font-family:var(--comic-display); font-weight:400; letter-spacing:.025em; }
-html body .admin-login-intro h1 { color:var(--comic-yellow); text-shadow:2px 2px 0 var(--comic-ink); }
+html body .admin-login-shell { --ink:var(--comic-ink); --admin-green:var(--comic-teal); --admin-line:var(--comic-ink); background:var(--comic-paper); color:var(--comic-ink); }
+html body .admin-login-intro { background-color:var(--comic-teal); color:var(--comic-paper); }
 html body .admin-login-intro .admin-eyebrow,html body .admin-login-intro>div>p:last-child { color:var(--comic-paper); }
 html body .admin-login-symbol { background:var(--comic-yellow); color:var(--comic-ink); border:2px solid var(--comic-ink); border-radius:6px; box-shadow:3px 3px 0 var(--comic-ink); }
 html body .admin-login-form { background:var(--comic-paper); }

@@ -323,6 +323,38 @@ describe("real teacher conversations", () => {
     expect(fetcher.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
   });
 
+  it("discards actions from a conversation still showing the previously connected account", async () => {
+    const { store, fetcher } = setup();
+    fetcher.mockResolvedValueOnce(json(workspace("student-b")));
+    await store.load();
+    await expect(store.sendMessage("Private", "Original user's draft", undefined, undefined, "student-a")).rejects.toThrow("conta conectada mudou");
+    await store.markConversationRead(conversation.id, "reply", "student-a");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(store.getSnapshot().workspace?.account.id).toBe("student-b");
+  });
+
+  it.each(["preflight", "preflight 401", "POST 401"] as const)("discards an old conversation response after switching accounts (%s)", async phase => {
+    const { store, fetcher } = setup();
+    const earlier = workspace();
+    const current = workspace("student-b");
+    earlier.conversations = [conversation];
+    const started = Promise.withResolvers<void>();
+    const pending = Promise.withResolvers<Response>();
+    fetcher.mockResolvedValueOnce(json(earlier));
+    if (phase === "POST 401") fetcher.mockResolvedValueOnce(json(earlier));
+    fetcher.mockImplementationOnce(() => { started.resolve(); return pending.promise; })
+      .mockResolvedValueOnce(json(current));
+    await store.load();
+    const send = store.sendMessage("Dúvida", "Meu rascunho");
+    const rejected = expect(send).rejects.toThrow("A conta conectada mudou");
+    await started.promise;
+    await store.load(true);
+    pending.resolve(phase === "preflight" ? json(earlier) : json({}, 401));
+    await rejected;
+    expect(store.getSnapshot()).toMatchObject({ status: "ready", workspace: current });
+    expect(fetcher.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(phase === "POST 401" ? 1 : 0);
+  });
+
   it("loads actual teacher replies on refresh and posts replies to the existing conversation", async () => {
     const { store, fetcher } = setup();
     const data = workspace(); data.conversations = [{ ...conversation, status: "answered", messages: [{ id: "teacher-message", authorId: "manager", authorName: "", role: "manager", body: "Resposta real", at: "2026-10-27T12:01:00Z" }] }];

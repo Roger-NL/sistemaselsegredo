@@ -59,6 +59,7 @@ vi.mock("@/server/notifications/background", () => ({ scheduleOperationalNotific
 
 import { mutateTestProgress } from "@/server/superuser/service";
 import { createConversation, saveLearning } from "@/server/workspace/service";
+import { pollConversations } from "@/server/workspace/conversations";
 import { completePresentation } from "@/server/presentation/service";
 
 const owner: RequestPrincipal = { uid: memory.identity.uid, email: memory.identity.email, role: "admin", source: "session_cookie", subscriptionStatus: "free" };
@@ -111,10 +112,12 @@ describe("owner-only total journey reset", () => {
       "learning_test_audit/historical": { userId: uid, action: "complete-study" },
     };
     for (const [path, data] of Object.entries({ ...removed, ...preserved })) memory.docs.set(path, data);
+    const inbox = await pollConversations(owner, null, true);
     const result = await reset();
     expect(result.learning).toMatchObject({ demoSnapshot: null, studySnapshot: null, demoPercent: 0, studyCompleted: 0, revision: 1, saveVersion: 1, testMode: true });
     for (const path of Object.keys(removed)) expect(memory.docs.has(path), path).toBe(false);
     for (const [path, data] of Object.entries(preserved)) expect(memory.docs.get(path), path).toEqual(data);
+    expect((await pollConversations(owner, inbox.cursor, true)).conversations?.map(conversation => conversation.id)).toEqual(["other"]);
     expect(memory.docs.get(`users/${uid}`)).toEqual({ name: "Owner", email: owner.email, accountStatus: "active", role: "admin", subscriptionStatus: "premium", presentationCompletedAt: null, presentationRevision: 5 });
     expect([...memory.docs.keys()].filter(path => path.startsWith("learning_test_audit/"))).toHaveLength(2);
   });

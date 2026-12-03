@@ -3,6 +3,7 @@ import { getAdminAuth } from "@/server/firebase";
 import { recordVerifiedLogin } from "@/server/auth/service";
 import { getRequestPrincipal } from "@/server/auth/principal";
 import { AUTH_SESSION_COOKIE_NAME, AUTH_SESSION_MAX_AGE_SECONDS, getAuthSessionCookieOptions } from "@/server/auth/session-cookie";
+import { isRejectedFirebaseCredential, SessionVerificationUnavailable } from "@/server/auth/session-verification";
 import { hasSameOrigin } from "@/server/http/request";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +13,7 @@ type CreateSessionPayload = {
 };
 
 const LEGACY_COOKIE_NAMES = ["es_session_token", "es_user_role", "es_user_status"] as const;
+const sessionHeaders = { "Cache-Control": "private, no-store" };
 
 function clearLegacyCookies(response: NextResponse) {
   for (const name of LEGACY_COOKIE_NAMES) {
@@ -30,6 +32,17 @@ function clearSessionCookie(response: NextResponse) {
     ...getAuthSessionCookieOptions(),
     maxAge: 0,
   });
+}
+
+function rejectSession(payload: { authenticated: false } | { error: string }) {
+  const response = NextResponse.json(payload, { status: 401, headers: sessionHeaders });
+  clearSessionCookie(response);
+  clearLegacyCookies(response);
+  return response;
+}
+
+function sessionUnavailable(error = new SessionVerificationUnavailable()) {
+  return NextResponse.json({ error: error.message }, { status: 503, headers: sessionHeaders });
 }
 
 function extractBearerToken(req: Request) {
@@ -61,25 +74,21 @@ async function resolveIdToken(req: Request) {
 }
 
 export async function GET(req: Request) {
-  const principal = await getRequestPrincipal(req, {
-    allowBearer: true,
-    allowSessionCookie: true,
-  });
-
-  if (!principal) {
-    const response = NextResponse.json({ authenticated: false }, { status: 401, headers: { "Cache-Control": "private, no-store" } });
-    clearSessionCookie(response);
-    clearLegacyCookies(response);
-    return response;
+  try {
+    const principal = await getRequestPrincipal(req, { allowBearer: true, allowSessionCookie: true });
+    if (!principal) return rejectSession({ authenticated: false });
+    return NextResponse.json({ authenticated: true, principal }, { headers: sessionHeaders });
+  } catch (error) {
+    if (error instanceof SessionVerificationUnavailable) return sessionUnavailable(error);
+    throw error;
   }
-
-  return NextResponse.json({ authenticated: true, principal }, { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function POST(req: Request) {
   if (!hasSameOrigin(req)) {
     return NextResponse.json({ error: "Origem da solicitação inválida." }, { status: 403 });
   }
+  const invalidSession = { error: "Failed to create server session." };
   try {
     const idToken = await resolveIdToken(req);
 
@@ -89,7 +98,7 @@ export async function POST(req: Request) {
 
     const decodedToken = await getAdminAuth().verifyIdToken(idToken, true);
     if (!Number.isFinite(decodedToken.auth_time) || Date.now() / 1000 - decodedToken.auth_time > 5 * 60) {
-      throw new Error("RECENT_SIGN_IN_REQUIRED");
+      return rejectSession(invalidSession);
     }
 
     const sessionCookie = await getAdminAuth().createSessionCookie(idToken, {
@@ -100,17 +109,15 @@ export async function POST(req: Request) {
     const response = NextResponse.json({
       success: true,
       uid: decodedToken.uid,
-    });
+    }, { headers: sessionHeaders });
 
     response.cookies.set(AUTH_SESSION_COOKIE_NAME, sessionCookie, getAuthSessionCookieOptions());
     clearLegacyCookies(response);
     return response;
   } catch (error) {
+    if (isRejectedFirebaseCredential(error)) return rejectSession(invalidSession);
     console.error("[api/auth/session] create session failed", error instanceof Error ? error.name : "UnknownError");
-    const response = NextResponse.json({ error: "Failed to create server session." }, { status: 401 });
-    clearSessionCookie(response);
-    clearLegacyCookies(response);
-    return response;
+    return sessionUnavailable();
   }
 }
 
@@ -118,7 +125,7 @@ export async function DELETE(req: Request) {
   if (!hasSameOrigin(req)) {
     return NextResponse.json({ error: "Origem da solicitação inválida." }, { status: 403 });
   }
-  const response = NextResponse.json({ success: true });
+  const response = NextResponse.json({ success: true }, { headers: sessionHeaders });
   clearSessionCookie(response);
   clearLegacyCookies(response);
   return response;

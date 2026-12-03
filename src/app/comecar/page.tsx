@@ -2,30 +2,30 @@ import { SoundMenu } from "@/components/interaction/InteractionSounds";
 import { InterfaceIcon } from "@/components/ui/InterfaceIcon";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { ArrowLeft, Check } from "lucide-react";
 import { Brand } from "@/components/ui/Brand";
 import { dashboardAfterLogin } from "@/features/dashboard/dashboard-navigation";
+import { StudentAccountUnavailable } from "@/features/dashboard/StudentAccountUnavailable";
 import { SignupForm } from "@/features/landing/SignupForm";
 import { ViewportFrame } from "@/features/landing/ViewportFrame";
-import { AUTH_SESSION_COOKIE_NAME } from "@/server/auth/session-cookie";
-import { getAdminAuth } from "@/server/firebase";
+import { SessionVerificationUnavailable } from "@/server/auth/session-verification";
+import { getDashboardIdentity } from "@/server/dashboard/account";
 import "@/features/landing/landing.css";
 import "@/features/landing/signup.css";
 
 export const metadata: Metadata = { title: "Começar", description: "Crie sua conta para salvar seu percurso e pedir sua aula gratuita após concluir o gibi First Day.", robots: { index: false, follow: true } };
 
 export default async function StartPage({ searchParams }: { searchParams: Promise<{ modo?: string; retorno?: string | string[] }> }) {
-  const cookie = (await cookies()).get(AUTH_SESSION_COOKIE_NAME)?.value;
-  let authenticated = false;
-  if (cookie) {
-    try { await getAdminAuth().verifySessionCookie(cookie, true); authenticated = true; }
-    catch { /* An expired cookie must not prevent signing in again. */ }
+  let identity;
+  try { identity = await getDashboardIdentity(); }
+  catch (error) {
+    if (error instanceof SessionVerificationUnavailable) return <StudentAccountUnavailable />;
+    throw error;
   }
   const { modo, retorno } = await searchParams;
   const destination = dashboardAfterLogin(retorno);
-  if (authenticated) redirect(destination);
+  if (identity) redirect(destination);
   return <ViewportFrame className="start-page">
     <header className="start-header landing-wrap"><Brand /><div className="public-header-actions"><Link href="/" className="start-back"><ArrowLeft size={15} aria-hidden="true" />Voltar</Link><SoundMenu /></div></header>
     <main className="start-main landing-wrap">

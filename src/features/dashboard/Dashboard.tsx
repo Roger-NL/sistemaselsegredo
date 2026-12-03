@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Bell, BookOpen, LoaderCircle, LogOut, RefreshCw, Settings2, UserRound, X } from "lucide-react";
@@ -32,6 +32,8 @@ export function Dashboard({ account, accountReading }: { account: DashboardAccou
   const reading = useFirstDayReading(accountReading);
   const workspaceState = useStudentWorkspace();
   const workspace = workspaceState.workspace;
+  const accountUid = accountReading.uid;
+  const connectedAccount = workspace?.account.id === accountUid ? workspace.account : undefined;
   const router = useRouter();
   const [name, setName] = useState(account.name);
   const [draftName, setDraftName] = useState(name);
@@ -43,6 +45,7 @@ export function Dashboard({ account, accountReading }: { account: DashboardAccou
   const [refreshNotice, setRefreshNotice] = useState("");
   const settings = useRef<HTMLDialogElement>(null);
   const accountDialog = useRef<HTMLDialogElement>(null);
+  const profileOwner = useRef<{ uid: string } | null>(null);
   const activePanel = useRef<HTMLDivElement>(null);
   const [threadId, setThreadId] = useState<string | null>(null);
   const sounds = useLessonSounds();
@@ -51,8 +54,13 @@ export function Dashboard({ account, accountReading }: { account: DashboardAccou
   const study = firstDayStudy(reading.progress);
   const currentBooking = workspace?.liveClass?.userId === workspace?.account.id ? workspace?.liveClass : null;
   const latestConversation = workspace?.conversations.reduce<TeacherConversation | undefined>(
-    (latest, conversation) => !latest || conversation.updatedAt > latest.updatedAt ? conversation : latest, undefined,
+    (latest, conversation) => {
+      if (!latest) return conversation;
+      if (Boolean(conversation.unread) !== Boolean(latest.unread)) return conversation.unread ? conversation : latest;
+      return conversation.updatedAt > latest.updatedAt ? conversation : latest;
+    }, undefined,
   );
+  const openAccountFromLink = useEffectEvent(openAccount);
 
   useEffect(() => {
     let mounted = true;
@@ -66,7 +74,7 @@ export function Dashboard({ account, accountReading }: { account: DashboardAccou
       if (!mounted) return;
       readHash();
       const panel = new URL(window.location.href).searchParams.get("painel");
-      if (panel === "conta") accountDialog.current?.showModal();
+      if (panel === "conta") openAccountFromLink();
       if (panel === "configuracoes") settings.current?.showModal();
     });
     window.addEventListener("hashchange", readHash);
@@ -75,6 +83,19 @@ export function Dashboard({ account, accountReading }: { account: DashboardAccou
       window.removeEventListener("hashchange", readHash);
     };
   }, []);
+
+  const workspaceUid = workspace?.account.id;
+  const invalidateAccount = useCallback(() => {
+    profileOwner.current = null;
+    accountDialog.current?.close();
+    router.refresh();
+  }, [router]);
+
+  useEffect(() => {
+    const owner = profileOwner.current;
+    if (!owner) return;
+    if (owner.uid !== accountUid || workspaceState.status === "unauthenticated" || (workspaceUid && workspaceUid !== owner.uid)) invalidateAccount();
+  }, [accountUid, invalidateAccount, workspaceState.status, workspaceUid]);
 
   useEffect(() => {
     if (section === "avanco" || section === "atividades") {
@@ -112,10 +133,26 @@ export function Dashboard({ account, accountReading }: { account: DashboardAccou
   }
 
   function openAccount() {
+    const dialog = accountDialog.current;
+    if (!dialog || dialog.open) return;
+    const current = studentWorkspace.getSnapshot();
+    if (current.status === "unauthenticated" || (current.workspace && current.workspace.account.id !== accountUid)) {
+      router.refresh();
+      return;
+    }
+    profileOwner.current = { uid: accountUid };
     setProfileError("");
     setProfileNotice("");
-    setDraftName(workspace?.account.name ?? name);
-    accountDialog.current?.showModal();
+    setDraftName(current.workspace?.account.name ?? name);
+    dialog.showModal();
+  }
+
+  function clearAccountDraft() {
+    if (accountDialog.current?.open) return;
+    profileOwner.current = null;
+    setDraftName("");
+    setProfileError("");
+    setProfileNotice("");
   }
 
   async function refreshDashboard() {
@@ -138,8 +175,11 @@ export function Dashboard({ account, accountReading }: { account: DashboardAccou
 
   async function saveName(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const uid = workspace?.account.id;
-    if (profileBusy || !uid || workspaceState.status !== "ready") return;
+    const owner = profileOwner.current;
+    if (profileBusy || !owner) return;
+    const current = studentWorkspace.getSnapshot();
+    if (current.status !== "ready" || current.workspace?.account.id !== owner.uid) return;
+    const isCurrentOwner = () => profileOwner.current === owner && studentWorkspace.getSnapshot().workspace?.account.id === owner.uid;
     setProfileBusy("save");
     setProfileError("");
     setProfileNotice("");
@@ -147,19 +187,23 @@ export function Dashboard({ account, accountReading }: { account: DashboardAccou
       const response = await fetch("/api/account/profile", {
         method: "PATCH",
         credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "X-Workspace-Uid": uid },
+        headers: { "Content-Type": "application/json", "X-Workspace-Uid": owner.uid },
         body: JSON.stringify({ name: draftName.trim() }),
       });
       const result = await response.json().catch(() => null) as { error?: unknown; name?: unknown } | null;
+      if (!isCurrentOwner()) return;
+      if (response.status === 401 || response.status === 409) {
+        invalidateAccount();
+        return;
+      }
       if (!response.ok) throw new Error(typeof result?.error === "string" ? result.error : "Não foi possível salvar seu nome. Tente novamente.");
-      if (studentWorkspace.getSnapshot().workspace?.account.id !== uid) throw new Error("A conta conectada mudou. Atualize o painel.");
       if (typeof result?.name !== "string") throw new Error("Não foi possível confirmar seu nome. Tente novamente.");
       setName(result.name);
       setDraftName(result.name);
       setProfileNotice("Nome atualizado.");
       await workspaceState.refresh();
     } catch (cause) {
-      setProfileError(cause instanceof Error ? cause.message : "Não foi possível conectar. Tente novamente.");
+      if (isCurrentOwner()) setProfileError(cause instanceof Error ? cause.message : "Não foi possível conectar. Tente novamente.");
     } finally {
       setProfileBusy(null);
     }
@@ -171,7 +215,7 @@ export function Dashboard({ account, accountReading }: { account: DashboardAccou
     setProfileError("");
     setProfileNotice("");
     try {
-      await Promise.all([studentWorkspace.flush(), flushFirstDayReading(accountReading.uid)]);
+      await Promise.allSettled([studentWorkspace.flush(), flushFirstDayReading(accountUid)]);
       const response = await fetch("/api/auth/session", { method: "DELETE", credentials: "same-origin" });
       if (!response.ok) throw new Error("Não foi possível sair. Tente novamente.");
       studentWorkspace.reset();
@@ -233,18 +277,19 @@ export function Dashboard({ account, accountReading }: { account: DashboardAccou
       <p className="dashboard-dialog-note">Reinicia o First Day nesta conta em todos os dispositivos.</p>
       {notice && <p className="dashboard-dialog-note" role="status">{notice}</p>}
     </dialog>
-    <dialog ref={accountDialog} className="dashboard-dialog" aria-labelledby="lesson-account-title" aria-busy={Boolean(profileBusy)} onCancel={event => { if (profileBusy) event.preventDefault(); }}>
+    <dialog ref={accountDialog} className="dashboard-dialog" aria-labelledby="lesson-account-title" aria-busy={Boolean(profileBusy)} onClose={clearAccountDraft} onCancel={event => { if (profileBusy) event.preventDefault(); }}>
       <div className="dashboard-dialog-heading"><h2 id="lesson-account-title">Minha conta</h2><button type="button" className="dashboard-icon-button" disabled={Boolean(profileBusy)} aria-label="Fechar conta" onClick={() => accountDialog.current?.close()}><X size={19} aria-hidden="true"/></button></div>
-      <form onSubmit={saveName}><fieldset disabled={Boolean(profileBusy) || workspaceState.status !== "ready"}>
+      <form onSubmit={saveName}><fieldset disabled={Boolean(profileBusy) || !connectedAccount || workspaceState.status !== "ready"}>
         <legend className="dashboard-sr-only">Dados da conta</legend>
         <label className="dashboard-field">Como quer ser chamado?<input name="name" autoComplete="given-name" value={draftName} onChange={event => setDraftName(event.target.value)} maxLength={120} required/></label>
-        <label className="dashboard-field">E-mail<input type="email" value={workspace?.account.email ?? account.email} readOnly/></label>
+        <label className="dashboard-field">E-mail<input type="email" value={connectedAccount?.email ?? account.email} readOnly/></label>
         <button type="submit" className="dashboard-primary">{profileBusy === "save" ? <><LoaderCircle size={16} aria-hidden="true"/>Salvando…</> : "Salvar nome"}</button>
       </fieldset></form>
       {workspace?.account.id === accountReading.uid && workspaceState.status === "ready" &&
         (workspace.account.status === "active" || workspace.account.status === "pending") &&
         <FirstDayGuestImport account={accountReading} email={account.email || account.name}/>}
       <button type="button" className="dashboard-signout" disabled={Boolean(profileBusy)} onClick={() => void signOut()}><LogOut size={16} aria-hidden="true"/>{profileBusy === "logout" ? "Saindo…" : "Sair da conta"}</button>
+      <p className="dashboard-dialog-note">Se houver um rascunho do First Day neste navegador, você poderá retomá-lo ao entrar nesta conta novamente.</p>
       {profileError && <p className="dashboard-form-error" role="alert">{profileError}</p>}
       {profileNotice && <p className="dashboard-dialog-note" role="status">{profileNotice}</p>}
     </dialog>

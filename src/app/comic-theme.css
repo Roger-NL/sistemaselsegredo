@@ -72,7 +72,6 @@ html body .admin-sidebar{background:#e3eadc;border-right:var(--comic-border)}
 html body .admin-topbar{background:var(--site-bar-background);border-bottom:var(--comic-border)}
 html body .admin-footer{background-color:var(--site-bar-background)}
 html body .admin-sidebar nav>button[aria-current]{color:var(--comic-ink);background:var(--comic-yellow);border:var(--comic-border);box-shadow:2px 2px 0 var(--comic-ink)}
-html body .admin-main h1,html body .admin-main>header h2{font-family:var(--comic-display);font-weight:400;letter-spacing:.025em}
 @media(max-width:640px){html body .admin-sidebar{background:var(--site-bar-background);border-right:0;border-bottom:var(--comic-border)}}
 
 /* Keep the existing transition choreography, using the same chapter styling. */

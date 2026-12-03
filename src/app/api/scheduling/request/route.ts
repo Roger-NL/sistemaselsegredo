@@ -53,6 +53,7 @@ export async function POST(req: Request) {
     if (error instanceof RequestPayloadError) return requestPayloadErrorResponse(error);
     if (error instanceof RateLimitError) return rateLimitErrorResponse(error);
     const message = error instanceof Error ? error.message : 'Failed to request booking.';
+    if (message === 'SLOT_NO_LONGER_AVAILABLE') return NextResponse.json({ error: message }, { status: 409 });
     const code = /^[A-Z0-9_]+$/.test(message) ? message : 'UNEXPECTED_ERROR';
     console.error(JSON.stringify({ level: 'error', event: 'scheduling_request_failed', code }));
     return NextResponse.json({

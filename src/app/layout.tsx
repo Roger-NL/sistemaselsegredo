@@ -17,7 +17,7 @@ import { StudentWorkspaceSession } from "@/features/dashboard/StudentWorkspaceSe
 import { InteractionSounds } from "@/components/interaction/InteractionSounds";
 
 // Reuse the local Geist bundled with the pinned Next dependency; no font download at build time.
-const geist = localFont({ src: "../../node_modules/next/dist/next-devtools/server/font/geist-latin.woff2", variable: "--font-geist-sans", weight: "100 900", style: "normal", display: "swap" });
+const geist = localFont({ src: "../../node_modules/next/dist/next-devtools/server/font/geist-latin.woff2", variable: "--font-basedspeak-geist", weight: "100 900", style: "normal", display: "swap" });
 
 export const viewport: Viewport = {
   themeColor: "#fff7e8",

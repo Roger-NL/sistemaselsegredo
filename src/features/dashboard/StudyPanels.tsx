@@ -44,7 +44,7 @@ export function StudyConversations({ workspace, disabled, error, onRetry, initia
   }, []);
   return <section ref={conversation} className="study-conversations">
     <a href="#jornada" className="study-return" onClick={onBack}><ArrowLeft size={16} aria-hidden="true"/>Voltar à biblioteca</a>
-    {workspace ? <TeacherContact key={workspace.account.id} conversations={workspace.conversations} disabled={disabled} initialThreadId={initialThreadId} dashboardView/>
+    {workspace ? <TeacherContact key={workspace.account.id} accountId={workspace.account.id} conversations={workspace.conversations} disabled={disabled} initialThreadId={initialThreadId} dashboardView/>
       : <><h2 tabIndex={-1}>Falar com o professor</h2><WorkspaceMessage error={error} onRetry={onRetry}/></>}
   </section>;
 }

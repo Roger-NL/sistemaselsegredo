@@ -28,4 +28,9 @@ describe("reserved scheduling service without curriculum", () => {
     expect(await getSchedulingStatusForUser("test-user")).toMatchObject({ isPremium: false, schedulingVisible: false, canRequestScheduling: false });
     expect(mocks.collection).toHaveBeenCalledTimes(1);
   });
+  it("does not offer legacy scheduling after a timed Premium grant expires", async () => {
+    mocks.get.mockResolvedValue({ exists: true, data: () => ({ subscriptionStatus: "premium", subscriptionExpiresAt: "2001-01-01T00:00:00Z" }) });
+    expect(await getSchedulingStatusForUser("test-user")).toMatchObject({ isPremium: false, schedulingVisible: false, canRequestScheduling: false });
+    expect(mocks.collection.mock.calls.map(([name]) => name)).toEqual(["users"]);
+  });
 });

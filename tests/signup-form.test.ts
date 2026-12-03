@@ -20,4 +20,11 @@ describe("new student account entry", () => {
     expect(html).toContain("Entrar no meu painel");
     expect(html).not.toContain('class="signup-approval-note"');
   });
+  it("labels the password separately from its visibility toggle and hint", () => {
+    const html = renderToStaticMarkup(createElement(SignupForm, { initialMode: "signup" }));
+    const label = html.match(/<label for="signup-password">(.*?)<\/label>/)?.[1];
+    expect(label?.replace(/<[^>]*>/g, "")).toBe("Senha");
+    expect(html).toContain('aria-label="Mostrar senha"');
+    expect(html).toContain('aria-describedby="password-hint"');
+  });
 });

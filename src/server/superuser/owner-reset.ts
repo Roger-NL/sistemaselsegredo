@@ -2,6 +2,7 @@ import "server-only";
 import type { DocumentSnapshot, Query, Transaction } from "firebase-admin/firestore";
 import { getAdminDb } from "@/server/firebase";
 import { RequestAuthError } from "@/server/auth/request-auth";
+import { updateConversationFeed } from "@/server/workspace/conversations";
 
 // Application safeguards, not Firestore quotas. Firestore also enforces its 10 MiB
 // transaction limit, including deleted index entries, and rolls back every write.
@@ -63,7 +64,10 @@ export async function prepareOwnerJourneyReset(tx: Transaction, uid: string) {
   for (const group of linkedLocks) {
     for (const doc of group) if (doc.data().userId == null || doc.data().userId === uid) include(doc);
   }
-  return () => { for (const doc of planned.values()) tx.delete(doc.ref); };
+  return () => {
+    for (const doc of planned.values()) tx.delete(doc.ref);
+    if (conversations.length) updateConversationFeed(tx);
+  };
 }
 
 export function ownerResetFailure(error: unknown): never {

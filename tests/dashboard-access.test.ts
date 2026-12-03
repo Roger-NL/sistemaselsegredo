@@ -11,9 +11,11 @@ vi.mock("@/features/dashboard/Dashboard", () => ({ Dashboard: () => null }));
 vi.mock("@/features/dashboard/GuestLibrary", () => ({ GuestLibrary: () => null }));
 
 import { getDashboardAccount } from "@/server/dashboard/account";
-import DashboardPage from "@/app/dashboard/page";
+import DashboardPage, { generateMetadata } from "@/app/dashboard/page";
+import FirstDayPage from "@/app/first-day/page";
 import { Dashboard } from "@/features/dashboard/Dashboard";
 import { GuestLibrary } from "@/features/dashboard/GuestLibrary";
+import { StudentAccountUnavailable } from "@/features/dashboard/StudentAccountUnavailable";
 
 beforeEach(() => {
   vi.clearAllMocks(); mocks.cookie = undefined;
@@ -29,15 +31,40 @@ describe("dashboard server access", () => {
     expect(mocks.doc).not.toHaveBeenCalled();
     expect(mocks.reading).not.toHaveBeenCalled();
   });
-  it.each(["expired", "forged", "revoked"])("renders only the catalogue for a %s cookie", async reason => {
+  it.each([
+    ["auth/session-cookie-expired", "expired"],
+    ["auth/argument-error", "Decoding Firebase session cookie failed."],
+    ["auth/session-cookie-revoked", "revoked"],
+  ])("renders only the catalogue for a rejected cookie (%s)", async (code, message) => {
     mocks.cookie = "invalid-session";
-    mocks.verify.mockRejectedValueOnce(new Error(reason));
+    mocks.verify.mockRejectedValueOnce(Object.assign(new Error(message), { code }));
     const page = await DashboardPage();
     expect(page.type).toBe(GuestLibrary);
     expect(page.props).toEqual({});
     expect(mocks.verify).toHaveBeenCalledWith("invalid-session", true);
     expect(mocks.doc).not.toHaveBeenCalled();
     expect(mocks.reading).not.toHaveBeenCalled();
+  });
+  it("keeps both student pages in retry mode during a temporary authentication failure", async () => {
+    mocks.cookie = "verified-session";
+    const unavailable = Object.assign(new Error("Public keys temporarily unavailable"), { code: "auth/internal-error" });
+    mocks.verify.mockRejectedValueOnce(unavailable).mockRejectedValueOnce(unavailable).mockRejectedValueOnce(unavailable);
+    expect(await generateMetadata()).toMatchObject({ robots: { index: false, follow: false } });
+    expect((await DashboardPage()).type).toBe(StudentAccountUnavailable);
+    expect((await FirstDayPage()).type).toBe(StudentAccountUnavailable);
+    expect(mocks.reading).not.toHaveBeenCalled();
+    expect(mocks.verify).toHaveBeenLastCalledWith("verified-session", true);
+
+    mocks.verify.mockResolvedValueOnce({ uid: "verified-user" });
+    mocks.get.mockResolvedValueOnce({ data: () => ({}) });
+    mocks.reading.mockResolvedValueOnce({ uid: "verified-user", revision: 3, snapshot: "saved" });
+    expect((await DashboardPage()).type).toBe(Dashboard);
+  });
+  it("does not start a guest lesson when reading the verified student's progress fails", async () => {
+    mocks.cookie = "verified-session";
+    mocks.verify.mockResolvedValueOnce({ uid: "verified-user" });
+    mocks.reading.mockRejectedValueOnce(new Error("Reading temporarily unavailable"));
+    expect((await FirstDayPage()).type).toBe(StudentAccountUnavailable);
   });
   it("loads the reading belonging to the verified account and omits private profile fields", async () => {
     mocks.cookie = "verified-session";

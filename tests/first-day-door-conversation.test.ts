@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FirstDay } from "@/features/first-day/FirstDay";
 import { createReadAlong } from "@/features/first-day/ReadAlongText";
 import { dubbedRecordings } from "@/features/first-day/first-day-dub-word-times";
+import { pages } from "@/features/first-day/content";
+import { decodeFirstDayProgress, encodeFirstDayProgress, initialFirstDayProgress } from "@/features/first-day/first-day-progress";
 import type { FirstDayVoiceClip } from "@/features/first-day/narration";
 
 const play = vi.hoisted(() => vi.fn());
@@ -30,6 +32,11 @@ function expectFolio(number: number) {
   expect(progress?.previousElementSibling?.textContent).toBe(`${number} / 36`);
 }
 
+function imagePath(panel: Element | null | undefined) {
+  const image = panel?.querySelector("img");
+  return image ? new URL(image.src).pathname : undefined;
+}
+
 function stubLoadedPageImages() {
   const requestedImages: string[] = [];
   vi.stubGlobal("Image", class {
@@ -42,6 +49,13 @@ function stubLoadedPageImages() {
     }
   });
   return requestedImages;
+}
+
+function stubFailedPageImages() {
+  vi.stubGlobal("Image", class {
+    onerror: (() => void) | null = null;
+    set src(_source: string) { queueMicrotask(() => this.onerror?.()); }
+  });
 }
 
 beforeEach(() => {
@@ -83,6 +97,142 @@ it.each([false, true])("returns to the main menu only when the learner confirms 
   expect(JSON.parse(localStorage.getItem(storage)!).counts).toEqual(all ? {} : { "ask-to-sit": 5 });
   if (all) expect(replace).toHaveBeenCalledExactlyOnceWith("/dashboard");
   else expect(replace).not.toHaveBeenCalled();
+});
+
+it.each([false, true])("persists a reset from the cover opened through Percurso (%s)", async all => {
+  const first = pages.find(page => page.part === 1)!;
+  const second = pages.find(page => page.part === 2)!;
+  const saved = { ...initialFirstDayProgress, position: 2, tutorialSeen: true, sound: false,
+    readPages: [first.id, second.id] };
+  localStorage.setItem(storage, encodeFirstDayProgress(saved));
+  act(() => root.render(createElement(FirstDay)));
+  const menu = container.querySelector<HTMLDialogElement>(".fd-menu")!;
+  menu.showModal = () => { menu.open = true; };
+  menu.close = () => { menu.open = false; };
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Abrir percurso da aula"]')!.click());
+  await act(async () => container.querySelector<HTMLButtonElement>('[data-route-entry="cover"]')!.click());
+  const dialog = container.querySelector<HTMLDialogElement>("#fd-progress-reset")!;
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+  act(() => container.querySelector<HTMLButtonElement>('[aria-label="Reiniciar progresso"]')!.click());
+  act(() => dialog.querySelector<HTMLInputElement>(all ? ".fd-reset-option-all input" : "label:first-of-type input")!.click());
+  expect(decodeFirstDayProgress(localStorage.getItem(storage))).toMatchObject(saved);
+  act(() => dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.click());
+  const result = decodeFirstDayProgress(localStorage.getItem(storage));
+  expect(result.position).toBe(all ? 0 : 1);
+  expect(result.tutorialSeen).toBe(!all);
+  expect(result.sound).toBe(false);
+  expect(result.readPages).toEqual(all ? undefined : [second.id]);
+  if (all) expect(replace).toHaveBeenCalledExactlyOnceWith("/dashboard");
+  else expect(replace).not.toHaveBeenCalled();
+});
+
+it("reveals the tutorial translation on request and records completion only after the final step", async () => {
+  stubLoadedPageImages();
+  vi.stubGlobal("scrollTo", vi.fn());
+  localStorage.setItem(storage, JSON.stringify({ pageId: null, sound: false, tutorialSeen: false, counts: {} }));
+  const saved = () => JSON.parse(localStorage.getItem(storage)!);
+  const mount = () => {
+    act(() => root.render(createElement(FirstDay)));
+    Object.assign(container.querySelector("dialog.fd-menu")!, { close: vi.fn() });
+  };
+  const tutorial = () => container.querySelector(".fd-tutorial")?.getAttribute("data-step");
+  const start = () => container.querySelector<HTMLButtonElement>(".fd-cover-nav button[data-lesson-button]")!;
+  const next = () => container.querySelector<HTMLButtonElement>(".fd-tutorial-footer button")!;
+  const lookup = () => container.querySelector<HTMLButtonElement>(".fd-tutorial-lookup")!;
+
+  mount();
+  act(() => start().click());
+  expect(tutorial()).toBe("intro");
+  expect(next().disabled).toBe(true);
+  expect(container.querySelector("#fd-tutorial-lookup-translation")?.textContent).toBe("");
+  act(() => lookup().click());
+  expect(container.querySelector("#fd-tutorial-lookup-translation")?.textContent).toBe("Sim!");
+  expect(next().disabled).toBe(false);
+  expect(saved().tutorialSeen).toBe(false);
+
+  act(() => root.unmount());
+  root = createRoot(container);
+  mount();
+  act(() => start().click());
+  expect(tutorial()).toBe("intro");
+  act(() => lookup().click());
+  act(() => next().click());
+  expect(tutorial()).toBe("drag");
+  for (const word of ["Hi", "there!"]) {
+    const piece = container.querySelector<HTMLButtonElement>(`[data-lesson-drag-source="${word}"]`)!;
+    const balloon = container.querySelector('[data-lesson-drop="tutorial-balloon"]')!;
+    act(() => piece.click());
+    act(() => balloon.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  }
+  act(() => next().click());
+  expect(tutorial()).toBe("language");
+  act(() => next().click());
+  expect(tutorial()).toBe("arrival");
+  expect(saved().tutorialSeen).toBe(false);
+  await act(async () => next().click());
+  expect(tutorial()).toBeUndefined();
+  expect(saved()).toMatchObject({ pageId: "ask-to-sit", tutorialSeen: true });
+});
+
+it("enters an action with missing artwork and still requires the learner to fill the balloon", async () => {
+  stubFailedPageImages();
+  vi.stubGlobal("scrollTo", vi.fn());
+  localStorage.setItem(storage, JSON.stringify({ pageId: null, sound: false, tutorialSeen: true, counts: {} }));
+  act(() => root.render(createElement(FirstDay)));
+  Object.assign(container.querySelector("dialog.fd-menu")!, { close: vi.fn() });
+
+  await act(async () => container.querySelector<HTMLButtonElement>(".fd-cover-nav button[data-lesson-button]")!.click());
+  expect(container.querySelector("[data-first-day-page]")?.getAttribute("data-first-day-page")).toBe("ask-to-sit");
+  const image = container.querySelector<HTMLImageElement>(".fd1-scene img")!;
+  const description = image.alt;
+  expect(description.length).toBeGreaterThan(0);
+  act(() => image.dispatchEvent(new Event("error")));
+  expect(container.querySelector(".fd-art-fallback")?.textContent).toContain(description);
+
+  const forward = container.querySelector<HTMLButtonElement>(".fd1-nav > [data-lesson-button]")!;
+  expect(forward.disabled).toBe(true);
+  const balloon = container.querySelector('[data-lesson-drop="first-day-bubble"]')!;
+  for (let index = 0; index < 5; index++) {
+    const piece = container.querySelector<HTMLButtonElement>(`[data-lesson-drag-source="word-${index}"]`)!;
+    act(() => piece.click());
+    act(() => balloon.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  }
+  expect(forward.disabled).toBe(false);
+});
+
+it("continues after a bounded wait when an image never settles", async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("Image", class {});
+  vi.stubGlobal("scrollTo", vi.fn());
+  localStorage.setItem(storage, JSON.stringify({ pageId: null, sound: false, tutorialSeen: true, counts: {} }));
+  act(() => root.render(createElement(FirstDay)));
+  Object.assign(container.querySelector("dialog.fd-menu")!, { close: vi.fn() });
+
+  act(() => container.querySelector<HTMLButtonElement>(".fd-cover-nav button[data-lesson-button]")!.click());
+  expect(container.querySelector(".fd-art-status")?.textContent).toBe("Carregando o quadro…");
+  await act(async () => vi.advanceTimersByTimeAsync(1500));
+  expect(container.querySelector("[data-first-day-page]")?.getAttribute("data-first-day-page")).toBe("ask-to-sit");
+  expect(container.querySelector(".fd-art-status")).toBeNull();
+});
+
+it("opens a route preview and advances to its second frame when artwork fails", async () => {
+  stubFailedPageImages();
+  vi.stubGlobal("scrollTo", vi.fn());
+  localStorage.setItem(storage, JSON.stringify({ pageId: null, sound: false, tutorialSeen: true, counts: {} }));
+  act(() => root.render(createElement(FirstDay)));
+  const dialog = container.querySelector<HTMLDialogElement>("dialog.fd-menu")!;
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Abrir percurso da aula"]')!.click());
+  // This route entry previews the first frame with its activity already solved.
+  await act(async () => dialog.querySelector<HTMLButtonElement>('[data-route-entry="see-you-tomorrow-v2-meeting-2"]')!.click());
+  expect(container.querySelector(".fd1-balloon .fd1-spoken-line")?.textContent).toBe("Tomorrow at lunch?");
+
+  await act(async () => container.querySelector<HTMLButtonElement>(".fd1-nav button[data-lesson-button]")!.click());
+  expect(container.querySelector(".fd1-scene img")?.getAttribute("src")).toContain("v2-leo-confirma.webp");
+  expect(JSON.parse(localStorage.getItem(storage)!).pageId).toBeNull();
 });
 
 it.each([
@@ -279,7 +429,7 @@ it("gives each introduction example its own explanation and illustration", () =>
     "Ana chama Léo antes da vírgula. Depois, diz “this is Rafael” para apresentar Rafael.",
     "Ana chama Rafael e usa “meet Leo” para convidá-lo a conhecer Léo.",
   ]);
-  expect(panels.map(panel => panel.querySelector("img")?.getAttribute("src"))).toEqual([
+  expect(panels.map(imagePath)).toEqual([
     "/first-day-part-three/pc/explicacao-this-is-rafael.webp",
     "/first-day-part-three/pc/explicacao-meet-leo.webp",
   ]);
@@ -332,7 +482,7 @@ it.each([
   expect(panels.map(panel => panel.querySelector(".fd1-study-translation")?.textContent)).toEqual(translations);
   expect(panels.map(panel => panel.querySelector("mark .fd-gloss-word")?.textContent)).toEqual(focus);
   const sources = ["come", "stay", "leave"].map(verb => `/first-day-part-five/pc/quadra-${art}-${verb}.webp`);
-  expect(panels.map(panel => panel.querySelector("img")?.getAttribute("src"))).toEqual(sources);
+  expect(panels.map(imagePath)).toEqual(sources);
   expect(panels.map(panel => panel.querySelector("source")?.getAttribute("srcset"))).toEqual(sources);
 });
 
@@ -348,7 +498,7 @@ it.each([
     "You can take it.", "Can you take it?", "Can I take it?",
   ]);
   expect(panels.map(panel => panel.querySelector("mark")?.textContent)).toEqual(focus);
-  expect(panels.map(panel => panel.querySelector("img")?.getAttribute("src"))).toEqual(
+  expect(panels.map(imagePath)).toEqual(
     ["gibi", "bandeja", "copo"].map(object => `/first-day-part-four/pc/take-${art}-${object}.webp`),
   );
   expect(container.querySelectorAll(".fd1-rule-note")).toHaveLength(art === "explicacao" ? 3 : 0);
@@ -486,7 +636,7 @@ it("numbers the five court questions and unlocks completion only after the last 
   function expectScene(asset: string, speaker: string, visibleWords?: string[]) {
     expect(forward.disabled).toBe(true);
     expect(forward.getAttribute("aria-label")).toBe("Concluir aula");
-    expect(container.querySelector(".fd1-scene img")?.getAttribute("src"))
+    expect(imagePath(container.querySelector(".fd1-scene")))
       .toBe(`/first-day-part-five/pc/quadra-desafio-${asset}.webp`);
     expect(container.querySelectorAll(".fd1-balloon .fd1-bubble-body")).toHaveLength(1);
     expect(container.querySelector(".fd1-balloon small")?.textContent).toBe(speaker);
@@ -501,7 +651,7 @@ it("numbers the five court questions and unlocks completion only after the last 
   expect(container.querySelector("#fd-page-title")?.textContent).toBe("Desafio na quadra");
   expect(container.querySelector(".fd1-caption")?.textContent).toBe("Imagine outras situações na quadra.");
   expect(firstStory?.firstElementChild?.classList.contains("fd-sequel-art-only")).toBe(true);
-  expect(firstStory?.querySelector("img")?.getAttribute("src")).toBe("/first-day-part-five/pc/quadra-desafio-outra-cesta.webp");
+  expect(imagePath(firstStory)).toBe("/first-day-part-five/pc/quadra-desafio-outra-cesta.webp");
   expect(firstStory?.querySelector(".fd1-balloon")).toBeNull();
   expect([...firstStory!.querySelectorAll("[data-choice] button")].map(option => option.textContent))
     .toEqual(["Stay with us!", "Come with us!", "I need to leave."]);
@@ -538,7 +688,7 @@ it("numbers the five court questions and unlocks completion only after the last 
   expectFolio(36);
   expect(forward.disabled).toBe(false);
   expect(forward.querySelector(".fd1-challenge-next-unlock")).not.toBeNull();
-  expect(container.querySelector(".fd1-scene img")?.getAttribute("src")).toBe("/first-day-part-five/pc/quadra-desafio-fica-rafael.webp");
+  expect(imagePath(container.querySelector(".fd1-scene"))).toBe("/first-day-part-five/pc/quadra-desafio-fica-rafael.webp");
   expect(container.querySelector(".fd-sequel-exercise")).toBeNull();
   expect(container.querySelector(".fd-sequel-confirmation")?.textContent).toBe("Você completou a conversa!");
 });

@@ -14,10 +14,14 @@ export function normalizeDraft(value: unknown): UserDraft {
 }
 export function parseAdminAction(body: Record<string, unknown>): AdminAction {
   if (body.type === "create" || body.type === "edit") {
-    assertOnlyKeys(body, body.type === "create" ? ["type", "draft"] : ["type", "draft", "userId"]);
+    assertOnlyKeys(body, body.type === "create" ? ["type", "draft"] : ["type", "draft", "userId", "expectedVersion"]);
     const draft = normalizeDraft(body.draft);
     if (body.type === "create") return { type: "create", draft };
-    return { type: "edit", draft, userId: userId(body.userId) };
+    const expectedVersion = body.expectedVersion;
+    if (expectedVersion !== undefined && (typeof expectedVersion !== "string" || !/^[a-f0-9]{64}$/.test(expectedVersion))) {
+      throw new RequestPayloadError("Versão dos dados da conta inválida.");
+    }
+    return { type: "edit", draft, userId: userId(body.userId), expectedVersion };
   }
   assertOnlyKeys(body, ["type", "userId", "reason"]);
   if (!["approve", "reject", "suspend", "activate", "reset-login", "reset-progress"].includes(String(body.type))) throw new RequestPayloadError("Operação inválida.");

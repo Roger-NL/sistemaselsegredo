@@ -1,7 +1,7 @@
 import "server-only";
 import { firstDayReadings } from "@/server/first-day/reading";
-import { storedFirstDayStudy } from "@/features/first-day/first-day-account";
-import { randomBytes } from "node:crypto";
+import { summarizeFirstDayReading } from "@/server/first-day/reading-analytics";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { LiveClassBooking } from "@/contracts/live-class";
 import type { UserRecord } from "firebase-admin/auth";
 import { getAdminAuth, getAdminDb } from "@/server/firebase";
@@ -9,8 +9,9 @@ import type { RequestPrincipal } from "@/server/auth/principal";
 import { RequestAuthError } from "@/server/auth/request-auth";
 import { consumeRateLimit } from "@/server/http/rate-limit";
 import type { Activity, AdminAction, AdminState, AdminUser, ManagementMutationResult } from "@/contracts/management";
-import { accountStatus, conversationFromData, iso, learningFromData, priorLiveClassCredit } from "@/server/workspace/validation";
-import { conversationsRef, learningRef, studentActivityRef, userRef } from "@/server/workspace/service";
+import { accountStatus, iso, learningFromData, priorLiveClassCredit } from "@/server/workspace/validation";
+import { learningRef, studentActivityRef, userRef } from "@/server/workspace/service";
+import { listConversations } from "@/server/workspace/conversations";
 
 const auditRef = () => getAdminDb().collection("management_activity");
 const audit = (principal: RequestPrincipal, user: { id: string; name: string }, description: string, at: string) => ({ userId: user.id, name: user.name, actorId: principal.uid, actorName: principal.email || principal.uid, description, at });
@@ -26,25 +27,31 @@ export function managementUser(identity: UserRecord, savedProfile?: Record<strin
   const profile = savedProfile || {};
   const recordedStatus = savedProfile ? accountStatus(profile.accountStatus) : "pending";
   const status = identity.disabled ? recordedStatus === "rejected" ? "rejected" : "suspended" : recordedStatus;
-  const { completed: studyCompleted, total: studyTotal, finished } = storedFirstDayStudy(firstDay?.snapshot);
+  const { reading: firstDayReading, study: { completed: studyCompleted, total: studyTotal, finished } } = summarizeFirstDayReading(firstDay);
   const percent = Math.round(studyCompleted * 100 / studyTotal);
   const booking = liveClass?.userId === identity.uid ? liveClass : null;
+  const name = typeof profile.name === "string" && profile.name.trim() ? profile.name : identity.displayName || identity.email || "Sem nome";
+  const email = identity.email || "";
+  const role = identity.customClaims?.admin === true ? "manager" : "student";
+  const notes = typeof profile.managementNotes === "string" ? profile.managementNotes : "";
+  const editVersion = createHash("sha256")
+    .update(JSON.stringify([identity.uid, profile.managementEditRevision ?? null, name, email, role, status, notes]))
+    .digest("hex");
   return {
-    id: identity.uid, name: typeof profile.name === "string" && profile.name.trim() ? profile.name : identity.displayName || identity.email || "Sem nome",
-    email: identity.email || "", role: identity.customClaims?.admin === true ? "manager" : "student",
+    id: identity.uid, name, email, role, editVersion,
     status,
     createdAt: iso(identity.metadata.creationTime), lastLoginAt: iso(profile.lastLoginDate) || iso(identity.metadata.lastSignInTime),
     progress: percent,
     testMode: learning.testMode, demoPercent: percent, studyCompleted, studyTotal,
-    conversation: null, lastLearningAt: iso(firstDay?.updatedAt) ?? learning.updatedAt, liveClass: booking,
+    conversation: null, firstDay: firstDayReading, lastLearningAt: firstDayReading.lastActivityAt ?? learning.updatedAt, liveClass: booking,
     canBookLiveClass: !learning.testMode && ["active", "pending"].includes(status) && (finished || priorLiveClassCredit(rawLearning)) && (!booking || booking.status === "cancelled"),
-    loginResetAt: iso(profile.loginResetAt), notes: typeof profile.managementNotes === "string" ? profile.managementNotes : "",
+    loginResetAt: iso(profile.loginResetAt), notes,
   };
 }
 export async function getManagementSnapshot(principal: RequestPrincipal): Promise<AdminState> {
   const [identities, profiles, learning, activity, conversations, liveClasses, firstDay] = await Promise.all([
     allAuthUsers(), getAdminDb().collection("users").get(), getAdminDb().collection("learning_states").get(),
-    auditRef().orderBy("at", "desc").limit(150).get(), conversationsRef().get(), getAdminDb().collection("demo_live_classes").get(), firstDayReadings().get(),
+    auditRef().orderBy("at", "desc").limit(150).get(), listConversations(principal, true), getAdminDb().collection("demo_live_classes").get(), firstDayReadings().get(),
   ]);
   const profilesById = new Map(profiles.docs.map(doc => [doc.id, doc.data()]));
   const learningById = new Map(learning.docs.map(doc => [doc.id, doc.data()]));
@@ -52,7 +59,7 @@ export async function getManagementSnapshot(principal: RequestPrincipal): Promis
   const readingsById = new Map(firstDay.docs.map(doc => [doc.id, doc.data()]));
   const users = identities.map(identity => managementUser(identity, profilesById.get(identity.uid), learningById.get(identity.uid), liveClassesById.get(identity.uid) || null, readingsById.get(identity.uid))).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
   const current = users.find(user => user.id === principal.uid);
-  return { users, activity: activity.docs.map(doc => ({ id: doc.id, ...doc.data() })) as Activity[], conversations: conversations.docs.map(doc => conversationFromData(doc.id, doc.data())).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), currentAccount: { id: principal.uid, name: current?.name || principal.email || "Manager", email: principal.email || "" }, updatedAt: new Date().toISOString() };
+  return { users, activity: activity.docs.map(doc => ({ id: doc.id, ...doc.data() })) as Activity[], conversations: conversations.conversations, currentAccount: { id: principal.uid, name: current?.name || principal.email || "Manager", email: principal.email || "" }, updatedAt: new Date().toISOString() };
 }
 
 async function withUserLock<T>(uid: string, task: () => Promise<T>): Promise<T> {
@@ -87,6 +94,11 @@ export async function mutateManagement(principal: RequestPrincipal, action: Admi
     const [identity, profile] = await Promise.all([auth.getUser(action.userId), userRef(action.userId).get()]);
     const previous = managementUser(identity, profile.data());
     const target = { id: previous.id, name: previous.name };
+    if (action.type === "edit" && (action.expectedVersion === undefined
+      ? action.draft.role !== previous.role
+      : action.expectedVersion !== previous.editVersion)) {
+      throw new RequestAuthError("Os dados desta conta mudaram. Feche e reabra o formulário antes de salvar.", 409);
+    }
     if (action.userId === principal.uid && (action.type === "suspend" || action.type === "reject" || action.type === "reset-login" || (action.type === "edit" && action.draft.role !== "manager"))) throw new RequestAuthError("Você não pode remover ou interromper seu próprio acesso de manager.", 409);
 
     if (action.type === "reset-progress") {
@@ -94,7 +106,8 @@ export async function mutateManagement(principal: RequestPrincipal, action: Admi
         const ref = learningRef(action.userId), readingRef = firstDayReadings().doc(action.userId);
         const [stored, reading] = await Promise.all([tx.get(ref), tx.get(readingRef)]);
         const previousLearning = learningFromData(stored.data());
-        tx.set(readingRef, { snapshot: null, revision: (reading.data()?.revision ?? 0) + 1, updatedAt: at });
+        const resetRevision = (reading.data()?.revision ?? 0) + 1;
+        tx.set(readingRef, { snapshot: null, revision: resetRevision, resetRevision, updatedAt: at });
         tx.set(ref, { ...learningFromData(), priorLiveClassCredit: priorLiveClassCredit(stored.data()), revision: previousLearning.revision + 1, saveVersion: previousLearning.saveVersion + 1, updatedAt: at });
         tx.create(auditRef().doc(), audit(principal, target, "Progresso de First Day reiniciado", at));
         tx.create(studentActivityRef(action.userId).doc(), { kind: "reset", title: "Seu progresso foi reiniciado pela gestão", at });
@@ -114,7 +127,7 @@ export async function mutateManagement(principal: RequestPrincipal, action: Admi
     }
 
     let description: string;
-    let patch: Record<string, unknown> = { updatedAt: at };
+    let patch: Record<string, unknown> = { updatedAt: at, managementEditRevision: randomUUID() };
     let nextDisabled = identity.disabled;
     let nextClaims = identity.customClaims || {};
     let nextName = identity.displayName || previous.name;
@@ -122,7 +135,9 @@ export async function mutateManagement(principal: RequestPrincipal, action: Admi
     if (action.type === "edit") {
       patch = { ...patch, name: action.draft.name, email: action.draft.email, managementNotes: action.draft.notes };
       nextName = action.draft.name; nextEmail = action.draft.email;
-      nextClaims = { ...identity.customClaims, admin: action.draft.role === "manager" };
+      if (action.draft.role !== previous.role) {
+        nextClaims = { ...identity.customClaims, admin: action.draft.role === "manager" };
+      }
       description = "Dados da conta atualizados";
     } else {
       const allowed = action.type === "approve" || action.type === "reject" ? previous.status === "pending" : action.type === "suspend" ? previous.status === "active" : previous.status === "suspended" || previous.status === "rejected";

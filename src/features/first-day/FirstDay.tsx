@@ -13,10 +13,10 @@ import { createLessonSoundsEngine } from "../first-encounters/lesson-sounds";
 import type { LessonSoundCue } from "../first-encounters/lesson-sounds";
 import { useLessonSounds } from "../first-encounters/useLessonSounds";
 import { art, cleanReadingMedia, partOnePortraitMedia, coverSources, firstDayPartCount, pages, usesCleanReading } from "./content";
-import type { ChallengePage, CharacterReply, ExamplesPage, FirstDayArt, GuidedPage, ReactionPage, RulePage, WordSequence } from "./content";
+import type { ChallengePage, CharacterReply, ExamplesPage, GuidedPage, ReactionPage, RulePage, WordSequence } from "./content";
 import { prologue, prologueOrder, type PrologueStep } from "./prologue";
 import { EnglishWords, MeaningContext, meaningOf } from "./WordMeaning";
-import { PartTwoMoment } from "./PartTwoMoment";
+import { PartTwoMoment, StudyArt } from "./PartTwoMoment";
 import { SequelMoment } from "./SequelMoment";
 import { getSequelSteps } from "./sequel-content";
 import { ChapterOpening, LessonEnding } from "./PartTwoOpening";
@@ -27,6 +27,8 @@ import { useFirstDayStore } from "./first-day-account-store";
 import { createFirstDayRoutePreview } from "./first-day-route-preview";
 import { FirstDayAudioChoice } from "./FirstDayAudioChoice";
 import { FirstDayProgressReset } from "./FirstDayProgressReset";
+import { FirstDayReadingConflict } from "./FirstDayReadingConflict";
+import { FirstDayIllustration } from "./FirstDayIllustration";
 import { ChallengeControls } from "./ChallengeControls";
 import { FirstDragTutorial, StoryPanel } from "./StoryPanel";
 import { StoryTips } from "./StoryTips";
@@ -66,6 +68,7 @@ import "./first-day-bookend-palette.css";
 
 const previewSounds = createLessonSoundsEngine({ getStorage: () => undefined, playbackRate: FIRST_DAY_AUDIO_RATE });
 const bubbleTarget = "first-day-bubble";
+const artworkTurnWait = 1500;
 type VoicePlayer = Pick<ReturnType<typeof useFirstDayNarration>, "playing" | "play" | "stop">;
 
 function wordCount(text: string) {
@@ -293,13 +296,6 @@ function GuidedMoment({ page, count, onPlace, cue, narrator, audioEnabled, clean
   </LessonDragProvider>;
 }
 
-function StudyArt({ image, portraitImage }: { image: FirstDayArt; portraitImage: FirstDayArt }) {
-  return <picture className="fd1-study-art">
-    <source media={partOnePortraitMedia} srcSet={portraitImage.src} width={portraitImage.width} height={portraitImage.height} />
-    <Image src={image.src} width={image.width} height={image.height} alt={image.alt} loading="eager" unoptimized />
-  </picture>;
-}
-
 function StudyCaption({ clip, translation, voice, children }: {
   clip: StudyDialogueClip; translation: string; voice?: VoicePlayer; children: ReactNode;
 }) {
@@ -428,7 +424,7 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
   const [routeVisit, setRouteVisit] = useState(0);
   const originalTutorial = useRef<{ step: PrologueStep | null; count: number; word: string }>({ step: null, count: 0, word: "" });
   const [imageCache] = useState(createFirstDayArtCache);
-  const [artStatus, setArtStatus] = useState<"loading" | "retry" | null>(null);
+  const [artStatus, setArtStatus] = useState<"loading" | null>(null);
   const navigationRequest = useRef({ id: 0 });
   const reading = useSyncExternalStore(
     progress.subscribe, progress.getSnapshot, progress.getServerSnapshot,
@@ -649,6 +645,7 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
     }
     progress.update(previous => ({
       ...previous, position: next, chapterOpening: opening, lessonFinished: finished,
+      ...(tutorial === "arrival" && next === 1 && { tutorialSeen: true }),
       ...(finished && { demoCompleted: true }),
       ...(next > position && destination && "edition" in destination &&
         (destination.kind === "História" || destination.kind === "Desafio" && destination.closing) &&
@@ -688,14 +685,37 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
   }
 
   function resetReading(target: FirstDayResetTarget) {
+    navigationRequest.current.id++;
     speech.stop();
     paperSound.stop();
-    progress.update(previous => resetFirstDayProgress(previous, target));
-    if (target === "all") {
-      router.replace("/dashboard");
-      return;
+    function finishReset() {
+      if (target === "all") {
+        setPreview(null);
+        router.replace("/dashboard");
+        return;
+      }
+      if (preview) setPreview(createFirstDayRoutePreview(savedProgress.getSnapshot(), { kind: "cover", position: 0 }));
+      setResetNotice(target);
     }
-    setResetNotice(target);
+    if ("reset" in savedProgress) return savedProgress.reset(target).then(finishReset);
+    savedProgress.update(previous => resetFirstDayProgress(previous, target));
+    finishReset();
+  }
+
+  function continueAfterArtwork(loading: Promise<boolean[]> | null, request: number, commit: () => void) {
+    if (!loading) return commit();
+    setArtStatus("loading");
+    let turned = false;
+    const timeout = window.setTimeout(continueTurn, artworkTurnWait);
+    // Let the image keep loading when the reader enters the next page.
+    void loading.then(continueTurn, continueTurn);
+
+    function continueTurn() {
+      if (turned) return;
+      turned = true;
+      window.clearTimeout(timeout);
+      if (request === navigationRequest.current.id) commit();
+    }
   }
 
   function turnTo(next: number, showOpening = pages[next - 1]?.part !== page?.part) {
@@ -719,13 +739,7 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
       if (destination.kind === "Desafio") frame = attempts[destination.id]?.round ?? 0;
     }
     const loading = imageCache.prepare(next, frame, exercise);
-    if (!loading || (next === position && !chapterOpening)) return go(next, opening);
-    setArtStatus("loading");
-    void loading.then(ready => {
-      if (request !== navigationRequest.current.id) return;
-      if (ready.every(Boolean)) go(next, opening);
-      else setArtStatus("retry");
-    });
+    continueAfterArtwork(next === position && !chapterOpening ? null : loading, request, () => go(next, opening));
   }
 
   function visitRoute(target: FirstDayRouteState) {
@@ -769,13 +783,7 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
     }
     const loading = target.kind === "page"
       ? imageCache.prepare(target.position, artFrame, destination?.kind === "Desafio" ? current : undefined) : null;
-    if (!loading) return enter();
-    setArtStatus("loading");
-    void loading.then(ready => {
-      if (request !== navigationRequest.current.id) return;
-      if (ready.every(Boolean)) enter();
-      else setArtStatus("retry");
-    });
+    continueAfterArtwork(loading, request, enter);
   }
 
   function resumeReading() {
@@ -824,14 +832,7 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
       }
       progress.update(previous => ({ ...previous, frames: { ...previous.frames, [pageId]: next } }));
     }
-    const loading = imageCache.prepare(position, next);
-    if (!loading) return commitFrame();
-    setArtStatus("loading");
-    void loading.then(ready => {
-      if (request !== navigationRequest.current.id) return;
-      if (ready.every(Boolean)) commitFrame();
-      else setArtStatus("retry");
-    });
+    continueAfterArtwork(imageCache.prepare(position, next), request, commitFrame);
   }
 
   function turnBack() {
@@ -848,9 +849,6 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
   function showTutorial(step: PrologueStep) {
     speech.stop();
     paperSound.stop();
-    if (step === "intro" && !progress.getSnapshot().tutorialSeen) {
-      progress.update(previous => ({ ...previous, tutorialSeen: true }));
-    }
     setPracticeCount(0);
     setLookedUp("");
     setTutorial(step);
@@ -937,6 +935,9 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
   }
 
   return <MeaningContext.Provider value={setLookedUp}><ReadAlongContext.Provider value={speech.readAlong}>
+    {"getConflict" in savedProgress && <FirstDayReadingConflict store={savedProgress}
+      onOpen={() => { speech.stop(); paperSound.stop(); navigationRequest.current.id++; setArtStatus(null); }}
+      onResolved={() => { setPreview(null); setTutorial(null); }} />}
     <main ref={book} className="lo-app fd" data-lesson-theme="comic" style={COMIC_LESSON_STYLE}
     data-fd-edition={edition || undefined} data-fd-comic={Boolean(comic) || sequel?.kind === "Tirinha" || undefined}
     data-fd-sequel={sequel && !chapterOpening && !lessonFinished ? "" : undefined}
@@ -989,15 +990,16 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
           </div>}
         </div>
         <div className="fd-tutorial-art">
-          <Image src={`/first-day-part-one/prologo/${panel.image}.webp`}
-            width={1400} height={788} alt={panel.alt} unoptimized priority />
+          <FirstDayIllustration key={panel.image} src={`/first-day-part-one/prologo/${panel.image}.webp`}
+            width={1400} height={788} alt={panel.alt} priority />
         </div>
         {tutorial === "intro" && <div className="fd-tutorial-sample">
-          <button type="button" lang="en" className="fd-tutorial-lookup" onClick={() => {
+          <button type="button" lang="en" className="fd-tutorial-lookup"
+            aria-expanded={practiceCount > 0} aria-controls="fd-tutorial-lookup-translation" onClick={() => {
             setPracticeCount(1);
             if (sound && practiceCount === 0) playScene(dubTutorialActions.intro ?? [prologue.intro.pieces[0].voice], { append: true });
           }}><DubbedText track="tutorial-yes" text={prologue.intro.pieces[0].word}/></button>
-          <small lang="pt-BR">{prologue.intro.pieces[0].translation}</small>
+          <small id="fd-tutorial-lookup-translation" lang="pt-BR">{practiceCount > 0 ? prologue.intro.pieces[0].translation : null}</small>
         </div>}
         {tutorial === "drag" && <DropTarget id="tutorial-balloon" label="Seu balão" accept={["word"]} disabled={practiced} className="fd-tutorial-sample">
           <span className="fd-tutorial-line" lang="en">{practicePieces.slice(0, practiceCount).map(({ word }, index) => <span key={word}>
@@ -1039,11 +1041,10 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
     : lessonFinished ? <LessonEnding titleRef={title}
       onBack={() => turnTo(1, false)} onLeave={leaveLesson}/>
     : !page ? <section className="fd-cover" aria-labelledby="fd-cover-title">
-      <picture className="fd-panels">
-        {coverSources.map(({ media, src }) => <source key={src} media={media} srcSet={src} />)}
-        <Image src={art.cover.src} width={art.cover.width} height={art.cover.height} alt={art.cover.alt}
-          className="fd-room" loading="eager" unoptimized />
-      </picture>
+      <div className="fd-panels">
+        <FirstDayIllustration {...art.cover} className="fd-room" loading="eager"
+          sources={coverSources.map(({ media, src }) => <source key={src} media={media} srcSet={src} />)} />
+      </div>
       <div className="fd-cover-copy">
         <h1 id="fd-cover-title" ref={title} tabIndex={-1} lang="en">
           <ReadAlongText track="cover" text={coverCopy.title}/>
@@ -1146,9 +1147,7 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
         </FirstDayForwardButton>
       </nav>
     </section>}
-    {artStatus && <output className="fd-art-status" aria-live="polite">
-      {artStatus === "loading" ? "Carregando o quadro…" : "A imagem ainda não carregou. Tente virar de novo."}
-    </output>}
+    {artStatus && <output className="fd-art-status" aria-live="polite">Carregando o quadro…</output>}
     {lookedUp && (!tutorial || tutorial === "language") && <aside className="fd-word-definition" aria-label="Tradução"><span role="status"><b lang="en">{lookedUp}</b> · {meaningOf(lookedUp)}</span><button type="button" aria-label="Fechar tradução" onClick={() => setLookedUp("")}><X size={16}/></button></aside>}
     <canvas ref={turnSheet} className="fd-turn-sheet" aria-hidden="true" />
   </main></ReadAlongContext.Provider></MeaningContext.Provider>;

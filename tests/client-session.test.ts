@@ -36,6 +36,18 @@ describe("client server-session synchronization", () => {
     expect(await sync({ getIdToken: async () => { throw new Error("expired"); } })).toBe(false);
   });
 
+  it("keeps the previous cookie when verification is unavailable and permits another attempt", async () => {
+    const request = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(null));
+    const sync = createSessionSynchronizer(request);
+    const identity = { getIdToken: async () => "test-token" };
+    expect(await sync(identity)).toBe(false);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(await sync(identity)).toBe(true);
+    expect(request.mock.calls.map(([, options]) => options?.method)).toEqual(["POST", "POST"]);
+  });
+
   it("tries to clear an earlier cookie after token or transport failure", async () => {
     const request = vi.fn<typeof fetch>().mockResolvedValue(new Response(null));
     const sync = createSessionSynchronizer(request);

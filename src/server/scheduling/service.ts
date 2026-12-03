@@ -2,10 +2,12 @@ import "server-only";
 
 import { createHash } from 'node:crypto';
 import { getAdminDb } from '@/server/firebase';
+import { resolveSubscriptionAccess } from '@/server/access/service';
 import { addDays, addHours, isAfter, parseISO, subHours } from 'date-fns';
 import { formatInTimeZone } from 'date-fns-tz';
 import { cancelCalendarEvent, createCalendarEventForBooking, getAvailableSchedulingSlots, getCalendarEventState, getSchedulingTimezone, getSchedulingTutorEmail, isGoogleCalendarConfigured, listCalendarEventsForDate, updateCalendarEventMarker } from '@/server/integrations/google-calendar';
 import type { AdminSchedulingSnapshot, LiveSessionAvailabilitySlot, LiveSessionBooking, LiveSessionStatusPayload, SchedulingDayOverview } from '@/server/scheduling/types';
+import { overlapsBooking, readTeacherReservations, reserveTeacherInterval } from './teacher-schedule';
 
 const COLLECTION = 'live_sessions';
 const SLOT_LOCKS_COLLECTION = 'live_session_slot_locks';
@@ -299,7 +301,7 @@ async function expirePendingSessionIfNeeded(session: LiveSessionBooking) {
 
 export async function getSchedulingStatusForUser(userId: string): Promise<LiveSessionStatusPayload> {
   const user = await getUserProfile(userId);
-  const premiumStatus = user?.subscriptionStatus === 'premium';
+  const premiumStatus = resolveSubscriptionAccess(user) === 'premium';
   const timezone = getSchedulingTimezone();
 
   if (!premiumStatus) {
@@ -383,18 +385,9 @@ export async function getSchedulingAvailability(userId: string): Promise<LiveSes
     earliestScheduleAt: status.earliestScheduleAt,
   });
 
-  const reservedRanges = await getReservedSessionRanges(userId);
-
-  return slots.filter((slot) => {
-    const slotStart = parseISO(slot.start);
-    const slotEnd = parseISO(slot.end);
-
-    return !reservedRanges.some((range) => {
-      const rangeStart = parseISO(range.start);
-      const rangeEnd = parseISO(range.end);
-      return slotStart < rangeEnd && slotEnd > rangeStart;
-    });
-  });
+  if (!slots.length) return slots;
+  const reservations = await readTeacherReservations(slots[0].start, undefined, { type: 'premium', id: getSessionId(userId) });
+  return slots.filter(slot => !reservations.some(other => overlapsBooking(slot, other)));
 }
 
 export async function requestLiveSessionBooking(options: {
@@ -434,6 +427,7 @@ export async function requestLiveSessionBooking(options: {
   const sessionRef = getAdminDb().collection(COLLECTION).doc(sessionId);
   const slotLockId = getSlotLockId(options.slotStart, options.slotEnd);
   const slotLockRef = getAdminDb().collection(SLOT_LOCKS_COLLECTION).doc(slotLockId);
+  const slot = { start: options.slotStart, end: options.slotEnd };
 
   const nextSession = await getAdminDb().runTransaction<LiveSessionBooking>(async (transaction) => {
     const [freshSessionSnapshot, slotLockSnapshot] = await Promise.all([
@@ -470,6 +464,9 @@ export async function requestLiveSessionBooking(options: {
 
       const bookingRevision = Number(freshSession.bookingRevision || 1);
       if (!slotLockSnapshot.exists) {
+        if (!(await reserveTeacherInterval(transaction, slot, { type: 'premium', id: sessionId }))) {
+          throw new Error('SLOT_NO_LONGER_AVAILABLE');
+        }
         const timestamp = nowIso();
         transaction.set(slotLockRef, {
           slotStart: options.slotStart,
@@ -500,6 +497,9 @@ export async function requestLiveSessionBooking(options: {
       (slotLockSnapshot.data()?.sessionId !== sessionId ||
         slotLockSnapshot.data()?.userId !== options.userId)
     ) {
+      throw new Error('SLOT_NO_LONGER_AVAILABLE');
+    }
+    if (!(await reserveTeacherInterval(transaction, slot))) {
       throw new Error('SLOT_NO_LONGER_AVAILABLE');
     }
 
@@ -602,23 +602,6 @@ function getReadyStatusFromSession(session: LiveSessionBooking) {
     : 'ready_to_schedule';
 }
 
-async function getReservedSessionRanges(excludeUserId?: string) {
-  const snapshot = await getAdminDb().collection(COLLECTION).get();
-
-  return snapshot.docs
-    .map((doc) => ({ id: doc.id, ...(doc.data() as LiveSessionBooking) } as LiveSessionBooking))
-    .filter((session) =>
-      Boolean(session.requestedSlotStart && session.requestedSlotEnd) &&
-      session.userId !== excludeUserId &&
-      ['pending_confirmation', 'confirmed', 'completed'].includes(session.status)
-    )
-    .map((session) => ({
-      start: session.requestedSlotStart!,
-      end: session.requestedSlotEnd!,
-      session,
-    }));
-}
-
 async function getBookedSessionsForDate(dateKey: string, excludeSessionId?: string) {
   const snapshot = await getAdminDb().collection(COLLECTION).get();
 
@@ -699,6 +682,11 @@ export async function updateSchedulingStatusByAdmin(options: {
   }
 
   if (options.decision === 'confirm') {
+    if (session.status === 'pending_confirmation') {
+      const slot = { start: session.requestedSlotStart, end: session.requestedSlotEnd };
+      const reserved = await readTeacherReservations(slot.start, undefined, { type: 'premium', id: snapshot.id });
+      if (reserved.some(other => overlapsBooking(slot, other))) throw new Error('SLOT_NO_LONGER_AVAILABLE');
+    }
     let calendarEventId = session.calendarEventId || null;
     let calendarHtmlLink = session.calendarHtmlLink || null;
 

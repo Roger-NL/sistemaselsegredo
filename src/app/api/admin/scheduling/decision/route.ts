@@ -40,6 +40,7 @@ export async function POST(req: Request) {
     if (error instanceof RequestAuthError) return NextResponse.json({ error: error.message }, { status: error.status });
     if (error instanceof RateLimitError) return rateLimitErrorResponse(error);
     const message = error instanceof Error ? error.message : 'Failed to update scheduling status.';
+    if (message === 'SLOT_NO_LONGER_AVAILABLE') return NextResponse.json({ error: message }, { status: 409 });
     const code = /^[A-Z0-9_]+$/.test(message) ? message : 'UNEXPECTED_ERROR';
     console.error(JSON.stringify({ level: 'error', event: 'admin_scheduling_decision_failed', code }));
     return NextResponse.json({

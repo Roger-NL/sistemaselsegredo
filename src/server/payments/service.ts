@@ -6,6 +6,7 @@ import {
   createCreditCardPayment,
   createOrGetCustomer,
   createPixPayment,
+  findPaymentByReference,
   getPayment,
   getPixQrCode,
   isPaymentPaid,
@@ -20,12 +21,12 @@ import type {
   CreditCardCheckoutMode,
   PaymentAttemptRecord,
   PaymentReconciliationReason,
-  PaymentReconciliationStatus,
   PaymentVerificationResponse,
   PendingCheckoutPayment,
 } from "@/server/payments/types";
 import { calculateCheckoutInstallmentTotals, MAX_CHECKOUT_INSTALLMENTS } from "@/server/payments/installments";
 import { assertPaymentsEnabled } from "@/server/payments/config";
+import { premiumPeriodActive, resolveSubscriptionAccess } from "@/server/access/service";
 
 const PAYMENT_VALUE = 297.0;
 const PAYMENT_DESCRIPTION = "BasedSpeak PRO - Acesso Premium";
@@ -59,9 +60,13 @@ type UserPaymentSnapshot = {
   inviteCodeUsed?: string;
   subscriptionExpiresAt?: string;
   premiumPaymentId?: string;
+  premiumActivatedAt?: string;
+  lastSpecialtyPurchasePaymentId?: string;
+  lastSpecialtyPurchaseAt?: string;
 };
 
 type CheckoutIntentStatus =
+  | "preparing"
   | "creating"
   | "pending"
   | "paid"
@@ -76,11 +81,32 @@ type CheckoutIntentClaim = {
   plan: CheckoutPlan;
 };
 
+type CheckoutSubmission = {
+  externalReference: string;
+  customerId: string;
+  paymentMethod: CheckoutPaymentMethod;
+  installmentCount: number;
+  value: number;
+  localCustomerId?: string;
+};
+
+type CheckoutIntent = {
+  userId: string;
+  plan: CheckoutPlan;
+  status: CheckoutIntentStatus;
+  claimToken?: string;
+  paymentId?: string | null;
+  leaseExpiresAt?: string;
+  attempts?: number;
+  submission?: CheckoutSubmission | null;
+};
+
 type TrackedPaymentResolution =
   | {
       kind: "tracked";
       attempt: PaymentAttemptRecord;
-      reason: Extract<PaymentReconciliationReason, "tracked_attempt" | "tracked_pending_snapshot">;
+      reason: Extract<PaymentReconciliationReason, "tracked_attempt" | "tracked_pending_snapshot" | "tracked_checkout_intent">;
+      checkout?: CheckoutIntent;
     }
   | {
       kind: "unresolved";
@@ -143,6 +169,14 @@ function getCheckoutIntentId(userId: string, plan: CheckoutPlan) {
   return createHash("sha256").update(`${userId}:${plan}`).digest("hex");
 }
 
+function checkoutReference(claim: CheckoutIntentClaim) {
+  return `bs_${claim.id}_${claim.token.replaceAll("-", "")}`;
+}
+
+function checkoutReferenceIntentId(reference: string | undefined) {
+  return /^bs_([0-9a-f]{64})_[0-9a-f]{32}$/.exec(reference || "")?.[1];
+}
+
 async function claimCheckoutIntent(userId: string, plan: CheckoutPlan): Promise<CheckoutIntentClaim> {
   const id = getCheckoutIntentId(userId, plan);
   const intentRef = getAdminDb().collection(CHECKOUT_INTENTS_COLLECTION).doc(id);
@@ -151,15 +185,11 @@ async function claimCheckoutIntent(userId: string, plan: CheckoutPlan): Promise<
 
   await getAdminDb().runTransaction(async (transaction) => {
     const snapshot = await transaction.get(intentRef);
-    const existing = snapshot.data() as {
-      status?: CheckoutIntentStatus;
-      leaseExpiresAt?: string;
-      attempts?: number;
-    } | undefined;
+    const existing = snapshot.data() as CheckoutIntent | undefined;
     const leaseExpiresAt = Date.parse(existing?.leaseExpiresAt || "");
     const activeLease = Number.isFinite(leaseExpiresAt) && leaseExpiresAt > Date.now();
 
-    if (existing?.status === "creating" && activeLease) {
+    if ((existing?.status === "preparing" || existing?.status === "creating") && activeLease) {
       throw new Error("CHECKOUT_IN_PROGRESS");
     }
 
@@ -167,19 +197,21 @@ async function claimCheckoutIntent(userId: string, plan: CheckoutPlan): Promise<
       throw new Error("CHECKOUT_ALREADY_TRACKED");
     }
 
-    if (existing?.status === "reconciliation_required") {
+    // Both current submissions and older "creating" intents may already have reached Asaas.
+    if (existing?.status === "creating" || existing?.status === "reconciliation_required") {
       throw new Error("CHECKOUT_RECONCILIATION_REQUIRED");
     }
 
     transaction.set(intentRef, {
       userId,
       plan,
-      status: "creating",
+      status: "preparing",
       claimToken: token,
       startedAt,
       leaseExpiresAt: new Date(Date.now() + CHECKOUT_CREATION_LEASE_MS).toISOString(),
       attempts: (existing?.attempts ?? 0) + 1,
       paymentId: null,
+      submission: null,
       lastError: null,
       updatedAt: startedAt,
       ...(!snapshot.exists ? { createdAt: startedAt } : {}),
@@ -187,6 +219,21 @@ async function claimCheckoutIntent(userId: string, plan: CheckoutPlan): Promise<
   });
 
   return { id, token, userId, plan };
+}
+
+async function beginCheckoutSubmission(claim: CheckoutIntentClaim, submission: CheckoutSubmission) {
+  const intentRef = getAdminDb().collection(CHECKOUT_INTENTS_COLLECTION).doc(claim.id);
+  await getAdminDb().runTransaction(async transaction => {
+    const intent = (await transaction.get(intentRef)).data() as CheckoutIntent | undefined;
+    if (intent?.claimToken !== claim.token || intent.status !== "preparing") {
+      throw new Error("CHECKOUT_IN_PROGRESS");
+    }
+    transaction.set(intentRef, {
+      status: "creating",
+      submission: stripUndefined(submission),
+      updatedAt: nowIso(),
+    }, { merge: true });
+  });
 }
 
 async function finalizeCheckoutIntent(
@@ -199,7 +246,8 @@ async function finalizeCheckoutIntent(
 
   await getAdminDb().runTransaction(async (transaction) => {
     const snapshot = await transaction.get(intentRef);
-    if (snapshot.data()?.claimToken !== claim.token) {
+    const current = snapshot.data() as CheckoutIntent | undefined;
+    if (current?.claimToken !== claim.token || !["preparing", "creating"].includes(current.status)) {
       return;
     }
 
@@ -235,59 +283,6 @@ function buildUserPendingPaymentUpdate(attempt: PaymentAttemptRecord) {
   });
 }
 
-async function persistCreatedCheckoutAttempt(attempt: PaymentAttemptRecord, claim: CheckoutIntentClaim) {
-  const intentRef = getAdminDb().collection(CHECKOUT_INTENTS_COLLECTION).doc(claim.id);
-  const attemptRef = getAdminDb().collection(PAYMENT_ATTEMPTS_COLLECTION).doc(attempt.id);
-  const userRef = getAdminDb().collection(USER_COLLECTION).doc(attempt.userId);
-
-  await getAdminDb().runTransaction(async (transaction) => {
-    const intentSnapshot = await transaction.get(intentRef);
-    if (intentSnapshot.data()?.claimToken !== claim.token) {
-      throw new Error("CHECKOUT_INTENT_CLAIM_LOST");
-    }
-
-    transaction.set(attemptRef, stripUndefined(attempt), { merge: true });
-    transaction.set(userRef, buildUserPendingPaymentUpdate(attempt), { merge: true });
-    transaction.set(intentRef, {
-      status: isPaymentPaid(attempt.status) ? "paid" : "pending",
-      paymentId: attempt.id,
-      paymentMethod: attempt.paymentMethod,
-      leaseExpiresAt: null,
-      lastError: null,
-      updatedAt: nowIso(),
-    }, { merge: true });
-  });
-}
-
-async function markCheckoutIntentForAttempt(
-  attempt: PaymentAttemptRecord,
-  status: Extract<CheckoutIntentStatus, "paid" | "cleared">
-) {
-  const intentRef = getAdminDb().collection(CHECKOUT_INTENTS_COLLECTION).doc(
-    getCheckoutIntentId(attempt.userId, attempt.plan)
-  );
-
-  await getAdminDb().runTransaction(async (transaction) => {
-    const snapshot = await transaction.get(intentRef);
-    const existingPaymentId = snapshot.data()?.paymentId;
-
-    if (existingPaymentId && existingPaymentId !== attempt.id) {
-      return;
-    }
-
-    transaction.set(intentRef, {
-      userId: attempt.userId,
-      plan: attempt.plan,
-      paymentId: attempt.id,
-      paymentMethod: attempt.paymentMethod,
-      status,
-      leaseExpiresAt: null,
-      updatedAt: nowIso(),
-      ...(!snapshot.exists ? { createdAt: nowIso() } : {}),
-    }, { merge: true });
-  });
-}
-
 function buildPendingCheckoutPayment(attempt: PaymentAttemptRecord): PendingCheckoutPayment {
   return stripUndefined({
     paymentId: attempt.id,
@@ -307,14 +302,14 @@ function buildPendingCheckoutPayment(attempt: PaymentAttemptRecord): PendingChec
 
 function getAttemptResponse(
   attempt: PaymentAttemptRecord,
-  options?: { reusedExisting?: boolean; expired?: boolean }
+  options?: { reusedExisting?: boolean; expired?: boolean; chargeStillOpen?: boolean }
 ): CheckoutStateResponse {
   const paid = isPaymentPaid(attempt.status);
   return {
     success: true,
     isPaid: paid,
     alreadyPremium: paid && attempt.plan === "lifetime",
-    hasPendingPayment: !(options?.expired),
+    hasPendingPayment: !paid && (!options?.expired || options.chargeStillOpen === true),
     reusedExisting: options?.reusedExisting,
     expired: options?.expired,
     paymentId: attempt.id,
@@ -324,22 +319,14 @@ function getAttemptResponse(
     status: attempt.status,
     invoiceUrl: attempt.invoiceUrl,
     requiresRedirect: attempt.paymentMethod === "CREDIT_CARD" && Boolean(attempt.invoiceUrl),
-    qrCode: attempt.qrCode,
-    qrCodePayload: attempt.qrCodePayload,
+    qrCode: options?.expired ? undefined : attempt.qrCode,
+    qrCodePayload: options?.expired ? undefined : attempt.qrCodePayload,
     expiresAt: attempt.expiresAt,
     dueDate: attempt.dueDate,
     plan: attempt.plan,
     reconciliationStatus: options?.expired ? "expired" : paid ? "paid" : "pending",
     reconciliationReason: options?.expired ? "expired" : "tracked_attempt",
   };
-}
-
-function isPendingPixStillValid(payment: PendingCheckoutPayment | undefined | null) {
-  if (!payment || payment.paymentMethod !== "PIX" || !payment.expiresAt) {
-    return false;
-  }
-
-  return new Date(payment.expiresAt).getTime() > Date.now();
 }
 
 function shouldClearPendingPayment(status: string) {
@@ -507,165 +494,20 @@ async function assertPaymentBelongsToUser(paymentId: string, userId: string) {
     if (attempt.userId !== userId) {
       throw new Error("FORBIDDEN_PAYMENT_ACCESS");
     }
-    return attempt;
+    return { attempt };
   }
 
   const payment = await getPayment(paymentId);
-  if ((payment.externalReference || "") !== userId) {
+  const checkout = await resolveCheckoutIntentForPayment(payment);
+  if ((checkout?.userId ?? payment.externalReference) !== userId) {
     throw new Error("FORBIDDEN_PAYMENT_ACCESS");
   }
 
-  return null;
-}
-
-async function upsertPaymentAttempt(attempt: PaymentAttemptRecord) {
-  await getAdminDb().collection(PAYMENT_ATTEMPTS_COLLECTION).doc(attempt.id).set(stripUndefined(attempt), { merge: true });
-}
-
-async function syncUserPendingState(userId: string, attempt: PaymentAttemptRecord | null) {
-  const userRef = getAdminDb().collection(USER_COLLECTION).doc(userId);
-
-  if (!attempt) {
-    await userRef.set(
-      {
-        pendingCheckoutPayment: null,
-        pendingPixPayment: null,
-        paymentStatus: null,
-        paymentMethod: null,
-        updatedAt: nowIso(),
-      },
-      { merge: true }
-    );
-    return;
-  }
-
-  await userRef.set(buildUserPendingPaymentUpdate(attempt), { merge: true });
-}
-
-async function grantLifetimeAccess(userId: string, payment: AsaasPayment) {
-  const userRef = getAdminDb().collection(USER_COLLECTION).doc(userId);
-  const activatedAt = nowIso();
-
-  await userRef.set(
-    {
-      subscriptionStatus: "premium",
-      purchasedPlan: "lifetime",
-      premiumActivatedAt: activatedAt,
-      paymentId: payment.id,
-      premiumPaymentId: payment.id,
-      paymentMethod: payment.billingType as CheckoutPaymentMethod,
-      paymentStatus: payment.status,
-      pendingCheckoutPayment: null,
-      pendingPixPayment: null,
-      updatedAt: activatedAt,
-    },
-    { merge: true }
-  );
-
-}
-
-async function findAlternativePaidLifetimeAttempt(userId: string, excludedPaymentId: string) {
-  const attempts = await getAdminDb().collection(PAYMENT_ATTEMPTS_COLLECTION)
-    .where("userId", "==", userId)
-    .get();
-
-  return attempts.docs
-    .map((document) => document.data() as PaymentAttemptRecord)
-    .filter(
-      (attempt) =>
-        attempt.id !== excludedPaymentId &&
-        attempt.plan === "lifetime" &&
-        isPaymentPaid(attempt.status)
-    )
-    .sort((left, right) => Date.parse(right.paidAt || right.updatedAt) - Date.parse(left.paidAt || left.updatedAt))[0];
+  return { attempt: null, payment, checkout };
 }
 
 function hasActiveInviteEntitlement(userData: UserPaymentSnapshot) {
-  if (!userData.inviteCodeUsed) {
-    return false;
-  }
-
-  if (!userData.subscriptionExpiresAt) {
-    return true;
-  }
-
-  const expiresAt = Date.parse(userData.subscriptionExpiresAt);
-  return Number.isFinite(expiresAt) && expiresAt > Date.now();
-}
-
-async function revokePaymentEntitlement(
-  userId: string,
-  attempt: PaymentAttemptRecord,
-  payment: AsaasPayment
-) {
-  if (attempt.plan !== "lifetime" || !shouldRevokePaymentEntitlement(payment.status)) {
-    return;
-  }
-
-  const [userSnapshot, alternativeAttempt] = await Promise.all([
-    getUserDoc(userId),
-    findAlternativePaidLifetimeAttempt(userId, payment.id),
-  ]);
-
-  if (!userSnapshot.exists) {
-    return;
-  }
-
-  const userData = userSnapshot.data() as UserPaymentSnapshot;
-  const entitlementPaymentId =
-    userData.premiumPaymentId ||
-    (userData.purchasedPlan === "lifetime" ? userData.paymentId : undefined);
-
-  // A reversal from an older payment must not overwrite a newer entitlement.
-  if (entitlementPaymentId && entitlementPaymentId !== payment.id) {
-    await userSnapshot.ref.set({
-      lastReversedPaymentId: payment.id,
-      lastReversedPaymentStatus: payment.status,
-      updatedAt: nowIso(),
-    }, { merge: true });
-    return;
-  }
-
-  const preserveInvite = hasActiveInviteEntitlement(userData);
-  const preserveOtherOrigin =
-    userData.subscriptionStatus === "premium" &&
-    userData.purchasedPlan !== "lifetime" &&
-    !entitlementPaymentId;
-  const preservePremium = Boolean(alternativeAttempt || preserveInvite || preserveOtherOrigin);
-  const updatedAt = nowIso();
-
-  await userSnapshot.ref.set({
-    subscriptionStatus: preservePremium ? "premium" : "cancelled",
-    purchasedPlan: alternativeAttempt ? "lifetime" : null,
-    premiumPaymentId: alternativeAttempt?.id ?? null,
-    paymentId: alternativeAttempt?.id ?? null,
-    paymentMethod: alternativeAttempt?.paymentMethod ?? null,
-    paymentStatus: alternativeAttempt?.status ?? payment.status,
-    pendingCheckoutPayment: null,
-    pendingPixPayment: null,
-    lastReversedPaymentId: payment.id,
-    lastReversedPaymentStatus: payment.status,
-    updatedAt,
-  }, { merge: true });
-
-}
-
-async function registerSpecialtyPurchase(userId: string, payment: AsaasPayment) {
-  const userRef = getAdminDb().collection(USER_COLLECTION).doc(userId);
-
-  await userRef.set(
-    {
-      lastSpecialtyPurchasePaymentId: payment.id,
-      lastSpecialtyPurchaseAt: nowIso(),
-      paymentId: payment.id,
-      paymentMethod: payment.billingType as CheckoutPaymentMethod,
-      paymentStatus: payment.status,
-      pendingCheckoutPayment: null,
-      pendingPixPayment: null,
-      updatedAt: nowIso(),
-    },
-    { merge: true }
-  );
+  return Boolean(userData.inviteCodeUsed) && premiumPeriodActive(userData.subscriptionExpiresAt);
 }
 
 function normalizeAttemptFromLegacyUser(userId: string, userData: UserPaymentSnapshot): PaymentAttemptRecord | null {
@@ -711,7 +553,7 @@ function buildAttemptFromTrackedPendingSnapshot(
       plan: pending.plan,
       value: payment.value,
       description: getPlanPricing(pending.plan).description,
-      status: payment.status,
+      status: pending.status || "PENDING",
       dueDate: payment.dueDate,
       invoiceUrl: payment.invoiceUrl,
       qrCode: pending.qrCode,
@@ -721,7 +563,6 @@ function buildAttemptFromTrackedPendingSnapshot(
       billingType: pending.paymentMethod,
       createdAt: pending.createdAt,
       updatedAt: nowIso(),
-      paidAt: isPaymentPaid(payment.status) ? nowIso() : undefined,
     });
   }
 
@@ -735,7 +576,7 @@ function buildAttemptFromTrackedPendingSnapshot(
       plan: legacyPix.plan,
       value: payment.value,
       description: getPlanPricing(legacyPix.plan).description,
-      status: payment.status,
+      status: legacyPix.status || "PENDING",
       dueDate: payment.dueDate,
       qrCode: legacyPix.qrCode,
       qrCodePayload: legacyPix.qrCodePayload,
@@ -744,7 +585,6 @@ function buildAttemptFromTrackedPendingSnapshot(
       billingType: "PIX" as const,
       createdAt: legacyPix.createdAt || nowIso(),
       updatedAt: nowIso(),
-      paidAt: isPaymentPaid(payment.status) ? nowIso() : undefined,
     });
   }
 
@@ -757,14 +597,12 @@ function buildPaymentAttemptFromAsaas(params: {
   asaasCustomerId: string;
   paymentMethod: CheckoutPaymentMethod;
   creditCardMode?: CreditCardCheckoutMode;
-  qrCode?: string;
-  qrCodePayload?: string;
-  expiresAt?: string;
   value: number;
   description: string;
   plan: CheckoutPlan;
   installmentCount?: number;
   localCustomerId?: string;
+  externalReference?: string;
   lastWebhookEvent?: string;
 }): PaymentAttemptRecord {
   return {
@@ -781,10 +619,7 @@ function buildPaymentAttemptFromAsaas(params: {
     status: params.payment.status,
     dueDate: params.payment.dueDate,
     invoiceUrl: params.payment.invoiceUrl,
-    qrCode: params.qrCode,
-    qrCodePayload: params.qrCodePayload,
-    expiresAt: params.expiresAt,
-    externalReference: params.payment.externalReference || params.userId,
+    externalReference: params.externalReference || params.payment.externalReference || params.userId,
     billingType: params.paymentMethod,
     lastWebhookEvent: params.lastWebhookEvent,
     paidAt: isPaymentPaid(params.payment.status) ? nowIso() : undefined,
@@ -793,24 +628,51 @@ function buildPaymentAttemptFromAsaas(params: {
   };
 }
 
-async function syncAttemptFromAsaas(attempt: PaymentAttemptRecord, payment: AsaasPayment) {
-  const updatedAttempt: PaymentAttemptRecord = {
-    ...attempt,
-    status: payment.status,
-    dueDate: payment.dueDate,
-    invoiceUrl: payment.invoiceUrl || attempt.invoiceUrl,
-    updatedAt: nowIso(),
-    paidAt: isPaymentPaid(payment.status) ? attempt.paidAt || nowIso() : attempt.paidAt,
-  };
+function recoverableCheckout(intent: CheckoutIntent | undefined): intent is CheckoutIntent {
+  return Boolean(intent && (intent.status === "creating" || intent.status === "reconciliation_required" ||
+    intent.status === "pending" || intent.status === "paid"));
+}
 
-  await upsertPaymentAttempt(updatedAttempt);
-  return updatedAttempt;
+function attemptFromCheckoutIntent(intent: CheckoutIntent, payment: AsaasPayment): PaymentAttemptRecord | null {
+  const { submission, userId, plan } = intent;
+  const knownPayment = intent.paymentId === payment.id;
+  const matchesSubmission = submission && payment.externalReference === submission.externalReference &&
+    payment.customer === submission.customerId && payment.billingType === submission.paymentMethod &&
+    (knownPayment || (submission.installmentCount === 1 && payment.value === submission.value));
+  if (intent.paymentId && !knownPayment) return null;
+  if (!matchesSubmission && !(knownPayment && !submission && payment.externalReference === userId)) return null;
+  if (payment.billingType !== "PIX" && payment.billingType !== "CREDIT_CARD") return null;
+
+  return buildPaymentAttemptFromAsaas({
+    payment, userId, plan,
+    asaasCustomerId: payment.customer,
+    paymentMethod: payment.billingType,
+    value: payment.value,
+    description: getPlanPricing(plan).description,
+    creditCardMode: payment.billingType === "CREDIT_CARD" ? "INVOICE_URL" : undefined,
+    installmentCount: submission?.installmentCount,
+    localCustomerId: submission?.localCustomerId,
+  });
+}
+
+async function resolveCheckoutIntentForPayment(payment: AsaasPayment) {
+  const intents = getAdminDb().collection(CHECKOUT_INTENTS_COLLECTION);
+  const referenceId = checkoutReferenceIntentId(payment.externalReference);
+  if (referenceId) {
+    const intent = (await intents.doc(referenceId).get()).data() as CheckoutIntent | undefined;
+    return recoverableCheckout(intent) && attemptFromCheckoutIntent(intent, payment) ? intent : undefined;
+  }
+  if (!payment.externalReference) return undefined;
+  for (const plan of ["lifetime", "specialty"] as const) {
+    const intent = (await intents.doc(getCheckoutIntentId(payment.externalReference, plan)).get()).data() as CheckoutIntent | undefined;
+    if (recoverableCheckout(intent) && intent.paymentId === payment.id && attemptFromCheckoutIntent(intent, payment)) return intent;
+  }
 }
 
 async function resolveTrackedPaymentAttempt(
   userId: string,
   payment: AsaasPayment,
-  options?: { existingAttempt?: PaymentAttemptRecord | null; userData?: UserPaymentSnapshot }
+  options?: { existingAttempt?: PaymentAttemptRecord | null; userData?: UserPaymentSnapshot; checkout?: CheckoutIntent }
 ): Promise<TrackedPaymentResolution> {
   const existingAttempt = options?.existingAttempt;
   if (existingAttempt) {
@@ -823,6 +685,11 @@ async function resolveTrackedPaymentAttempt(
       attempt: existingAttempt,
       reason: "tracked_attempt",
     };
+  }
+
+  if (options?.checkout) {
+    const attempt = attemptFromCheckoutIntent(options.checkout, payment);
+    if (attempt) return { kind: "tracked", attempt, reason: "tracked_checkout_intent", checkout: options.checkout };
   }
 
   const userDoc = options?.userData ? null : await getUserDoc(userId);
@@ -845,48 +712,246 @@ async function resolveTrackedPaymentAttempt(
   return { kind: "unresolved", reason: "missing_attempt" };
 }
 
-async function applyPaidAttempt(userId: string, attempt: PaymentAttemptRecord, payment: AsaasPayment) {
-  if (!isPaymentPaid(payment.status)) {
-    throw new Error("INVALID_PAYMENT_RECONCILIATION_STATUS");
+function paymentStatusCanAdvance(
+  current: PaymentAttemptRecord,
+  status: string,
+  isWebhook: boolean,
+  eventAt?: number
+) {
+  // A refunded charge cannot grant access again. A new charge has its own ID.
+  if (status === "REFUNDED") {
+    return true;
+  }
+  if (current.status === "REFUNDED") {
+    return false;
   }
 
-  if (attempt.userId !== userId) {
-    throw new Error("FORBIDDEN_PAYMENT_ACCESS");
+  const previousEventAt = current.lastWebhookAt;
+  if (eventAt !== undefined && previousEventAt !== undefined && eventAt < previousEventAt) {
+    return false;
   }
 
-  if (!attempt.plan) {
-    throw new Error("MISSING_PAYMENT_PLAN");
+  if (shouldRevokePaymentEntitlement(current.status) && !shouldRevokePaymentEntitlement(status)) {
+    // An undated or equally dated webhook cannot prove that a reversal was lifted.
+    return isPaymentPaid(status) &&
+      (!isWebhook || (eventAt !== undefined && previousEventAt !== undefined && eventAt > previousEventAt));
   }
 
-  if (attempt.plan === "lifetime") {
-    await grantLifetimeAccess(userId, payment);
-  } else {
-    await registerSpecialtyPurchase(userId, payment);
-  }
-  await syncUserPendingState(userId, null);
-  await markCheckoutIntentForAttempt(attempt, "paid");
+  return !isPaymentPaid(current.status) || isPaymentPaid(status) || shouldRevokePaymentEntitlement(status);
 }
 
-async function resolveActiveAttempt(userId: string): Promise<PaymentAttemptRecord | null> {
-  const userDoc = await getUserDoc(userId);
-  const userData = userDoc.data() as UserPaymentSnapshot | undefined;
+function buildPendingClearUpdate(userData: UserPaymentSnapshot, paymentId: string) {
+  const checkoutId = userData.pendingCheckoutPayment?.paymentId;
+  const pixId = userData.pendingPixPayment?.paymentId;
+  return {
+    hasOtherPending: Boolean((checkoutId && checkoutId !== paymentId) || (pixId && pixId !== paymentId)),
+    matchesPending: checkoutId === paymentId || pixId === paymentId,
+    patch: {
+      ...(checkoutId === paymentId ? { pendingCheckoutPayment: null } : {}),
+      ...(pixId === paymentId ? { pendingPixPayment: null } : {}),
+    },
+  };
+}
+
+async function reconcilePayment(
+  observed: PaymentAttemptRecord,
+  payment: AsaasPayment,
+  options: { webhook?: { event: string; dateCreated?: string }; checkout?: Pick<CheckoutIntent, "claimToken" | "paymentId"> } = {}
+) {
+  const db = getAdminDb();
+  const attempts = db.collection(PAYMENT_ATTEMPTS_COLLECTION);
+  const attemptRef = attempts.doc(observed.id);
+  const userRef = db.collection(USER_COLLECTION).doc(observed.userId);
+  const intentRef = db.collection(CHECKOUT_INTENTS_COLLECTION).doc(getCheckoutIntentId(observed.userId, observed.plan));
+  const parsedEventAt = Date.parse(options.webhook?.dateCreated || "");
+  const eventAt = Number.isFinite(parsedEventAt) ? parsedEventAt : undefined;
+
+  return db.runTransaction(async (transaction) => {
+    const [attemptSnapshot, userSnapshot, intentSnapshot] = await Promise.all([
+      transaction.get(attemptRef), transaction.get(userRef), transaction.get(intentRef),
+    ]);
+    const current = (attemptSnapshot.data() as PaymentAttemptRecord | undefined) ?? observed;
+    if (current.userId !== observed.userId || current.plan !== observed.plan || payment.id !== current.id) {
+      throw new Error("INVALID_PAYMENT_RECONCILIATION_TARGET");
+    }
+
+    const intent = intentSnapshot.data() as CheckoutIntent | undefined;
+    const checkout = options.checkout;
+    if (checkout && (!recoverableCheckout(intent) || intent.userId !== current.userId || intent.plan !== current.plan ||
+        (intent.paymentId && intent.paymentId !== payment.id) ||
+        !(checkout.claimToken ? checkout.claimToken === intent.claimToken : checkout.paymentId === payment.id && intent.paymentId === payment.id))) {
+      throw new Error("CHECKOUT_IN_PROGRESS");
+    }
+
+    const paid = isPaymentPaid(payment.status);
+    const clearing = shouldClearPendingPayment(payment.status);
+    const lookupStartedBeforeStatusChanged = !options.webhook && payment.status !== "REFUNDED" &&
+      (current.status !== observed.status || current.lastWebhookAt !== observed.lastWebhookAt);
+    if (lookupStartedBeforeStatusChanged ||
+        !paymentStatusCanAdvance(current, payment.status, Boolean(options.webhook), eventAt)) {
+      return { attempt: current, ignored: true };
+    }
+
+    const updatedAt = nowIso();
+    const attempt: PaymentAttemptRecord = {
+      ...current,
+      status: payment.status,
+      dueDate: payment.dueDate,
+      invoiceUrl: payment.invoiceUrl || current.invoiceUrl,
+      paidAt: paid ? current.paidAt || updatedAt : current.paidAt,
+      updatedAt,
+      ...(options.webhook ? { lastWebhookEvent: options.webhook.event, lastWebhookAt: eventAt ?? current.lastWebhookAt } : {}),
+    };
+    const userData = (userSnapshot.data() as UserPaymentSnapshot | undefined) ?? {};
+    const pending = buildPendingClearUpdate(userData, payment.id);
+    const matchesDisplay = pending.matchesPending || userData.paymentId === payment.id;
+    const entitlementId = userData.premiumPaymentId ||
+      (userData.purchasedPlan === "lifetime" ? userData.paymentId : undefined);
+    const patch: Record<string, unknown> = {};
+
+    if (paid || clearing) {
+      Object.assign(patch, pending.patch);
+    }
+    if (paid) {
+      if (!pending.hasOtherPending) {
+        Object.assign(patch, { paymentId: payment.id, paymentMethod: attempt.paymentMethod, paymentStatus: payment.status });
+      }
+      if (attempt.plan === "lifetime") {
+        Object.assign(patch, {
+          subscriptionStatus: "premium",
+          purchasedPlan: "lifetime",
+          premiumPaymentId: payment.id,
+          premiumActivatedAt: userData.premiumPaymentId === payment.id && userData.premiumActivatedAt
+            ? userData.premiumActivatedAt : updatedAt,
+        });
+      } else {
+        Object.assign(patch, {
+          lastSpecialtyPurchasePaymentId: payment.id,
+          lastSpecialtyPurchaseAt: userData.lastSpecialtyPurchasePaymentId === payment.id && userData.lastSpecialtyPurchaseAt
+            ? userData.lastSpecialtyPurchaseAt : updatedAt,
+        });
+      }
+    } else if (clearing) {
+      if (matchesDisplay && !pending.hasOtherPending) {
+        Object.assign(patch, { paymentStatus: null, paymentMethod: null });
+      }
+      if (attempt.plan === "lifetime" && shouldRevokePaymentEntitlement(payment.status) && userSnapshot.exists) {
+        Object.assign(patch, { lastReversedPaymentId: payment.id, lastReversedPaymentStatus: payment.status });
+        if (!entitlementId || entitlementId === payment.id) {
+          const alternatives = await transaction.get(attempts.where("userId", "==", observed.userId));
+          const alternative = alternatives.docs
+            .map((document) => document.data() as PaymentAttemptRecord)
+            .filter((record) => record.id !== payment.id && record.plan === "lifetime" && isPaymentPaid(record.status))
+            .sort((left, right) => Date.parse(right.paidAt || right.updatedAt) - Date.parse(left.paidAt || left.updatedAt))[0];
+          const preserveOtherOrigin = resolveSubscriptionAccess(userData) === "premium" &&
+            userData.purchasedPlan !== "lifetime" && !entitlementId;
+          Object.assign(patch, {
+            subscriptionStatus: alternative || hasActiveInviteEntitlement(userData) || preserveOtherOrigin ? "premium" : "cancelled",
+            purchasedPlan: alternative ? "lifetime" : null,
+            premiumPaymentId: alternative?.id ?? null,
+          });
+          if (matchesDisplay && !pending.hasOtherPending) {
+            Object.assign(patch, {
+              paymentId: alternative?.id ?? null,
+              paymentMethod: alternative?.paymentMethod ?? null,
+              paymentStatus: alternative?.status ?? null,
+            });
+          }
+        }
+      }
+    } else if (!pending.hasOtherPending && (checkout || matchesDisplay || (!userData.paymentId && !intent?.paymentId))) {
+      Object.assign(patch, buildUserPendingPaymentUpdate(attempt));
+    }
+
+    transaction.set(attemptRef, stripUndefined(attempt), { merge: true });
+    if (Object.keys(patch).length) {
+      transaction.set(userRef, { ...patch, updatedAt }, { merge: true });
+    }
+    if (checkout || ((paid || clearing) && intent?.status !== "preparing" && intent?.status !== "creating" &&
+        (!intent?.paymentId || intent.paymentId === payment.id))) {
+      transaction.set(intentRef, {
+        userId: attempt.userId,
+        plan: attempt.plan,
+        paymentId: payment.id,
+        paymentMethod: attempt.paymentMethod,
+        status: paid ? "paid" : clearing ? "cleared" : "pending",
+        leaseExpiresAt: null,
+        lastError: null,
+        updatedAt,
+        ...(!intentSnapshot.exists ? { createdAt: updatedAt } : {}),
+      }, { merge: true });
+    }
+
+    return { attempt, ignored: false };
+  });
+}
+
+async function recoverActiveCheckout(userId: string, plan: CheckoutPlan) {
+  const intentSnapshot = await getAdminDb().collection(CHECKOUT_INTENTS_COLLECTION).doc(getCheckoutIntentId(userId, plan)).get();
+  const intent = intentSnapshot.data() as CheckoutIntent | undefined;
+  if (!recoverableCheckout(intent) || intent.userId !== userId || intent.plan !== plan) return null;
+
+  if (intent.paymentId) {
+    const saved = await getPaymentAttempt(intent.paymentId);
+    const attempt = saved.data() as PaymentAttemptRecord | undefined;
+    if (attempt?.userId === userId && attempt.plan === plan) return reconcilePayment(attempt, await getPayment(attempt.id));
+  }
+
+  const submission = intent.submission;
+  const reference = submission?.installmentCount === 1 ? submission.externalReference : null;
+  const payment = intent.paymentId ? await getPayment(intent.paymentId) : reference ? await findPaymentByReference(reference) : null;
+  const attempt = payment && attemptFromCheckoutIntent(intent, payment);
+  return payment && attempt ? reconcilePayment(attempt, payment, { checkout: intent }) : null;
+}
+
+async function resolveActiveAttempt(userId: string, userData: UserPaymentSnapshot | undefined): Promise<PaymentAttemptRecord | null> {
 
   const activePaymentId = userData?.pendingCheckoutPayment?.paymentId || userData?.pendingPixPayment?.paymentId;
 
   if (activePaymentId) {
     const attemptDoc = await getPaymentAttempt(activePaymentId);
-    if (attemptDoc.exists) {
-      return attemptDoc.data() as PaymentAttemptRecord;
+    const attempt = attemptDoc.data() as PaymentAttemptRecord | undefined;
+    if (attempt?.userId === userId) return attempt;
+  }
+
+  return userData ? normalizeAttemptFromLegacyUser(userId, userData) : null;
+}
+
+function usablePixQr(attempt: PaymentAttemptRecord) {
+  return Boolean(attempt.qrCode && attempt.qrCodePayload && Date.parse(attempt.expiresAt || "") > Date.now());
+}
+
+async function restorePixQr(attempt: PaymentAttemptRecord) {
+  const qr = await getPixQrCode(attempt.id);
+  if (!qr.encodedImage || !qr.payload) throw new Error("ASAAS_PIX_QR_CODE_INVALID");
+  const qrFields = { qrCode: qr.encodedImage, qrCodePayload: qr.payload, expiresAt: normalizeProviderDate(qr.expirationDate, "PIX_EXPIRATION_DATE") };
+  const db = getAdminDb();
+  const attemptRef = db.collection(PAYMENT_ATTEMPTS_COLLECTION).doc(attempt.id);
+  const userRef = db.collection(USER_COLLECTION).doc(attempt.userId);
+  return db.runTransaction(async tx => {
+    const [savedAttempt, user] = await Promise.all([tx.get(attemptRef), tx.get(userRef)]);
+    const current = savedAttempt.data() as PaymentAttemptRecord | undefined;
+    if (!current || current.userId !== attempt.userId || current.plan !== attempt.plan) throw new Error("INVALID_PAYMENT_RECONCILIATION_TARGET");
+    if (isPaymentPaid(current.status) || shouldClearPendingPayment(current.status) || usablePixQr(current)) return current;
+
+    const updated = { ...current, ...qrFields, updatedAt: nowIso() };
+    tx.set(attemptRef, { ...qrFields, updatedAt: updated.updatedAt }, { merge: true });
+    const data = (user.data() || {}) as UserPaymentSnapshot;
+    if (buildPendingClearUpdate(data, attempt.id).matchesPending) {
+      tx.set(userRef, buildUserPendingPaymentUpdate(updated), { merge: true });
     }
-  }
+    return updated;
+  });
+}
 
-  const legacyAttempt = userData ? normalizeAttemptFromLegacyUser(userId, userData) : null;
-  if (legacyAttempt) {
-    await upsertPaymentAttempt(legacyAttempt);
-    return legacyAttempt;
-  }
-
-  return null;
+async function presentCheckout(attempt: PaymentAttemptRecord, reusedExisting = false) {
+  const activePix = attempt.paymentMethod === "PIX" && !isPaymentPaid(attempt.status) && !shouldClearPendingPayment(attempt.status);
+  const current = activePix && !usablePixQr(attempt) ? await restorePixQr(attempt) : attempt;
+  if (isPaymentPaid(current.status)) return getAttemptResponse(current, { reusedExisting });
+  if (shouldClearPendingPayment(current.status)) return getAttemptResponse(current, { expired: true });
+  // An expired code alone does not close the provider charge.
+  if (activePix && !usablePixQr(current)) return getAttemptResponse(current, { expired: true, chargeStillOpen: true });
+  return getAttemptResponse(current, { reusedExisting });
 }
 
 export async function getCheckoutState(userId: string, plan: CheckoutPlan = "lifetime"): Promise<CheckoutStateResponse> {
@@ -895,10 +960,7 @@ export async function getCheckoutState(userId: string, plan: CheckoutPlan = "lif
   const userDoc = await getUserDoc(userId);
   const userData = userDoc.data() as UserPaymentSnapshot | undefined;
 
-  if (
-    plan === "lifetime" &&
-    (userData?.subscriptionStatus === "premium" || userData?.purchasedPlan === "lifetime")
-  ) {
+  if (plan === "lifetime" && resolveSubscriptionAccess(userData) === "premium") {
     return {
       success: true,
       alreadyPremium: true,
@@ -908,51 +970,9 @@ export async function getCheckoutState(userId: string, plan: CheckoutPlan = "lif
     };
   }
 
-  const activeAttempt = await resolveActiveAttempt(userId);
-  if (!activeAttempt) {
-    return {
-      success: true,
-      hasPendingPayment: false,
-    };
-  }
-
-  const payment = await getPayment(activeAttempt.id);
-  const syncedAttempt = await syncAttemptFromAsaas(activeAttempt, payment);
-
-  if (isPaymentPaid(payment.status)) {
-    await applyPaidAttempt(userId, syncedAttempt, payment);
-
-    return {
-      success: true,
-      alreadyPremium: syncedAttempt.plan === "lifetime",
-      paymentId: payment.id,
-      paymentMethod: syncedAttempt.paymentMethod,
-      plan: syncedAttempt.plan,
-      status: payment.status,
-      message: "Pagamento ja confirmado para este usuario.",
-      reconciliationStatus: "paid",
-      reconciliationReason: "tracked_attempt",
-    };
-  }
-
-  const pendingState = buildPendingCheckoutPayment(syncedAttempt);
-
-  if (syncedAttempt.paymentMethod === "PIX" && !isPendingPixStillValid(pendingState)) {
-    await syncUserPendingState(userId, null);
-    await markCheckoutIntentForAttempt(syncedAttempt, "cleared");
-
-    return getAttemptResponse(syncedAttempt, { expired: true });
-  }
-
-  if (shouldClearPendingPayment(payment.status)) {
-    await revokePaymentEntitlement(userId, syncedAttempt, payment);
-    await syncUserPendingState(userId, null);
-    await markCheckoutIntentForAttempt(syncedAttempt, "cleared");
-    return getAttemptResponse(syncedAttempt, { expired: true });
-  }
-
-  await syncUserPendingState(userId, syncedAttempt);
-  return getAttemptResponse(syncedAttempt, { reusedExisting: true });
+  const active = await resolveActiveAttempt(userId, userData);
+  const result = active ? await reconcilePayment(active, await getPayment(active.id)) : await recoverActiveCheckout(userId, plan);
+  return result ? presentCheckout(result.attempt, true) : { success: true, hasPendingPayment: false };
 }
 
 export async function createCheckout(input: CheckoutRequestInput): Promise<CheckoutStateResponse> {
@@ -991,49 +1011,22 @@ export async function createCheckout(input: CheckoutRequestInput): Promise<Check
   }
 
   let paymentCreationStarted = false;
-  let paymentCreated = false;
   let createdPaymentId: string | undefined;
+  let tracked: PaymentAttemptRecord;
 
   try {
     const customer = await createOrGetCustomer(input.name, input.email, input.cpfCnpj);
-
-    if (paymentMethod === "PIX") {
-      paymentCreationStarted = true;
-      const payment = await createPixPayment(customer.id, value, description, input.userId);
-      paymentCreated = true;
-      createdPaymentId = payment.id;
-      const qrCode = await getPixQrCode(payment.id);
-      const expiresAt = normalizeProviderDate(qrCode.expirationDate, "PIX_EXPIRATION_DATE");
-      const attempt = buildPaymentAttemptFromAsaas({
-        payment,
-        userId: input.userId,
-        asaasCustomerId: customer.id,
-        paymentMethod,
-        qrCode: qrCode.encodedImage,
-        qrCodePayload: qrCode.payload,
-        expiresAt,
-        value,
-        description,
-        plan,
-        installmentCount: 1,
-        localCustomerId: input.localCustomerId,
-      });
-
-      await persistCreatedCheckoutAttempt(attempt, claim);
-      return getAttemptResponse(attempt);
-    }
-
-    const dueDate = formatDateDaysFromNow(CARD_DUE_DAYS);
-    paymentCreationStarted = true;
-    const payment = await createCreditCardPayment({
-      customer: customer.id,
-      value,
-      description,
-      dueDate,
-      externalReference: input.userId,
-      installmentCount,
+    const reference = installmentCount === 1 ? checkoutReference(claim) : claim.userId;
+    await beginCheckoutSubmission(claim, {
+      externalReference: reference, customerId: customer.id, paymentMethod, value, installmentCount, localCustomerId: input.localCustomerId,
     });
-    paymentCreated = true;
+    paymentCreationStarted = true;
+    const payment = paymentMethod === "PIX" ? await createPixPayment(customer.id, value, description, reference)
+      : await createCreditCardPayment({
+        customer: customer.id, value, description, dueDate: formatDateDaysFromNow(CARD_DUE_DAYS),
+        externalReference: reference, installmentCount,
+      });
+    if (!payment?.id) throw new Error("ASAAS_PAYMENT_ID_INVALID");
     createdPaymentId = payment.id;
 
     const attempt = buildPaymentAttemptFromAsaas({
@@ -1041,25 +1034,20 @@ export async function createCheckout(input: CheckoutRequestInput): Promise<Check
       userId: input.userId,
       asaasCustomerId: customer.id,
       paymentMethod,
-      creditCardMode,
+      creditCardMode: paymentMethod === "CREDIT_CARD" ? creditCardMode : undefined,
       value,
       description,
       plan,
       installmentCount,
       localCustomerId: input.localCustomerId,
+      externalReference: reference,
     });
 
-    await persistCreatedCheckoutAttempt(attempt, claim);
-    if (isPaymentPaid(payment.status)) {
-      await applyPaidAttempt(input.userId, attempt, payment);
-    }
-
-    return getAttemptResponse(attempt);
+    const result = await reconcilePayment(attempt, payment, { checkout: { claimToken: claim.token } });
+    tracked = result.attempt;
   } catch (error) {
-    const reconciliationRequired =
-      paymentCreated ||
-      (paymentCreationStarted &&
-        !(error instanceof AsaasApiError && error.status >= 400 && error.status < 500));
+    const rejectedBeforeCreation = error instanceof AsaasApiError && [400, 401, 403, 422].includes(error.status);
+    const reconciliationRequired = Boolean(createdPaymentId || (paymentCreationStarted && !rejectedBeforeCreation));
     const intentStatus = reconciliationRequired ? "reconciliation_required" : "failed";
 
     await finalizeCheckoutIntent(claim, intentStatus, error, createdPaymentId);
@@ -1073,13 +1061,15 @@ export async function createCheckout(input: CheckoutRequestInput): Promise<Check
     }
     throw error;
   }
+  // The provider charge is durable before fetching its resumable payment instructions.
+  return presentCheckout(tracked);
 }
 
 export async function verifyPaymentStatus(userId: string, paymentId: string): Promise<PaymentVerificationResponse> {
   assertPaymentsEnabled();
-  const existingAttempt = await assertPaymentBelongsToUser(paymentId, userId);
-  const payment = await getPayment(paymentId);
-  const resolution = await resolveTrackedPaymentAttempt(userId, payment, { existingAttempt });
+  const ownership = await assertPaymentBelongsToUser(paymentId, userId);
+  const payment = ownership.payment ?? await getPayment(paymentId);
+  const resolution = await resolveTrackedPaymentAttempt(userId, payment, { existingAttempt: ownership.attempt, checkout: ownership.checkout });
 
   if (resolution.kind === "unresolved") {
     console.error("[payments] verification_reconciliation_unresolved", {
@@ -1094,43 +1084,17 @@ export async function verifyPaymentStatus(userId: string, paymentId: string): Pr
     });
   }
 
-  const syncedAttempt = await syncAttemptFromAsaas(resolution.attempt, payment);
-
-  if (isPaymentPaid(payment.status)) {
-    await applyPaidAttempt(userId, syncedAttempt, payment);
-    return {
-      isPaid: true,
-      status: payment.status,
-      paymentId: payment.id,
-      plan: syncedAttempt.plan,
-      reconciliationStatus: "paid",
-      reconciliationReason: resolution.reason,
-    };
-  }
-
-  if (shouldClearPendingPayment(payment.status)) {
-    await revokePaymentEntitlement(userId, syncedAttempt, payment);
-    await syncUserPendingState(userId, null);
-    await markCheckoutIntentForAttempt(syncedAttempt, "cleared");
-    return {
-      isPaid: false,
-      status: payment.status,
-      paymentId: payment.id,
-      plan: syncedAttempt.plan,
-      reconciliationStatus: "cleared",
-      reconciliationReason: "cleared",
-    };
-  } else {
-    await syncUserPendingState(userId, syncedAttempt);
-    return {
-      isPaid: false,
-      status: payment.status,
-      paymentId: payment.id,
-      plan: syncedAttempt.plan,
-      reconciliationStatus: "pending",
-      reconciliationReason: "pending",
-    };
-  }
+  const { attempt } = await reconcilePayment(resolution.attempt, payment, { checkout: resolution.checkout });
+  const isPaid = isPaymentPaid(attempt.status);
+  const unpaidStatus = shouldClearPendingPayment(attempt.status) ? "cleared" : "pending";
+  return {
+    isPaid,
+    status: attempt.status,
+    paymentId: attempt.id,
+    plan: attempt.plan,
+    reconciliationStatus: isPaid ? "paid" : unpaidStatus,
+    reconciliationReason: isPaid ? resolution.reason : unpaidStatus,
+  };
 }
 
 export async function handleAsaasWebhook(payload: {
@@ -1165,11 +1129,15 @@ export async function handleAsaasWebhook(payload: {
 
   try {
     const attemptDoc = await getPaymentAttempt(payment.id);
-    let attempt: PaymentAttemptRecord | null = attemptDoc.exists
+    const attempt: PaymentAttemptRecord | null = attemptDoc.exists
       ? (attemptDoc.data() as PaymentAttemptRecord)
       : null;
 
-    const userId = payment.externalReference || attempt?.userId;
+    const checkout = attempt ? undefined : await resolveCheckoutIntentForPayment(payment);
+    const providerReference = payment.externalReference;
+    const matchesAttempt = !providerReference || providerReference === attempt?.externalReference || providerReference === attempt?.userId;
+    const userId = checkout?.userId || (matchesAttempt ? attempt?.userId : undefined) ||
+      (checkoutReferenceIntentId(providerReference) ? undefined : providerReference);
     if (!userId) {
       throw new Error("Nao foi possivel determinar o usuario local para o pagamento recebido.");
     }
@@ -1179,6 +1147,7 @@ export async function handleAsaasWebhook(payload: {
     const resolution = await resolveTrackedPaymentAttempt(userId, payment, {
       existingAttempt: attempt,
       userData,
+      checkout,
     });
 
     if (resolution.kind === "unresolved") {
@@ -1210,66 +1179,21 @@ export async function handleAsaasWebhook(payload: {
       };
     }
 
-    attempt = resolution.attempt;
-
-    if (!attemptDoc.exists) {
-      attempt = {
-        ...attempt,
-        lastWebhookEvent: event,
-      };
-    } else {
-      attempt = {
-        ...attempt,
-        status: payment.status,
-        dueDate: payment.dueDate,
-        invoiceUrl: payment.invoiceUrl || attempt.invoiceUrl,
-        lastWebhookEvent: event,
-        updatedAt: nowIso(),
-        paidAt: isPaymentPaid(payment.status) ? attempt.paidAt || nowIso() : attempt.paidAt,
-      };
-    }
-
-    await upsertPaymentAttempt(attempt);
-
-    if (isPaymentPaid(payment.status)) {
-      await applyPaidAttempt(userId, attempt, payment);
-      await finalizeWebhookEvent({
-        eventId: webhookEventId,
-        claimToken: claim.token,
-        outcome: "completed",
-        details: {
-          reconciliationStatus: "paid",
-          reconciliationReason: resolution.reason,
-          userId,
-          needsManualReconciliation: false,
-        },
-      });
-      return {
-        success: true,
-        grantedAccess: true,
-        paymentId: payment.id,
-        reconciliationStatus: "paid" as PaymentReconciliationStatus,
-        reconciliationReason: resolution.reason,
-      };
-    }
-
-    const shouldClear = shouldClearPendingPayment(payment.status);
-    if (shouldClear) {
-      await revokePaymentEntitlement(userId, attempt, payment);
-      await syncUserPendingState(userId, null);
-      await markCheckoutIntentForAttempt(attempt, "cleared");
-    } else {
-      await syncUserPendingState(userId, attempt);
-    }
-
-    const reconciliationStatus = shouldClear ? "cleared" : "pending";
+    const reconciled = await reconcilePayment(resolution.attempt, payment, {
+      webhook: { event, dateCreated: payload.dateCreated },
+      checkout: resolution.checkout,
+    });
+    const paid = isPaymentPaid(reconciled.attempt.status);
+    const unpaidStatus = shouldClearPendingPayment(reconciled.attempt.status) ? "cleared" : "pending";
+    const reconciliationStatus = paid ? "paid" : unpaidStatus;
+    const reconciliationReason = paid ? resolution.reason : unpaidStatus;
     await finalizeWebhookEvent({
       eventId: webhookEventId,
       claimToken: claim.token,
       outcome: "completed",
       details: {
         reconciliationStatus,
-        reconciliationReason: reconciliationStatus,
+        reconciliationReason,
         userId,
         needsManualReconciliation: false,
       },
@@ -1277,10 +1201,10 @@ export async function handleAsaasWebhook(payload: {
 
     return {
       success: true,
-      ignoredEvent: event,
+      ...(paid && !reconciled.ignored ? { grantedAccess: true } : { ignoredEvent: event }),
       paymentId: payment.id,
-      reconciliationStatus: reconciliationStatus as PaymentReconciliationStatus,
-      reconciliationReason: reconciliationStatus as PaymentReconciliationReason,
+      reconciliationStatus,
+      reconciliationReason,
     };
   } catch (error) {
     console.error("[payments] webhook_processing_failed", {

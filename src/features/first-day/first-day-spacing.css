@@ -94,3 +94,26 @@
   font-size: 15px;
   pointer-events: none;
 }
+
+.fd-art-picture { display: contents; }
+.fd :is(.fd1-study-art, .fd-tutorial-art) { position: relative; }
+.fd [data-fd-art-failed] { opacity: 0; }
+.fd-art-fallback {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  gap: .3em;
+  place-content: center;
+  padding: clamp(6px, 2vw, 22px);
+  background: var(--fd-note, #e7d8d1);
+  color: var(--fd-text, #382831);
+  font: 500 clamp(.75rem, 1.65vw, 1.05rem)/1.25 var(--comic-body);
+  text-align: center;
+  text-wrap: pretty;
+  pointer-events: none;
+}
+.fd-art-fallback span { max-inline-size: 34ch; }
+.fd-cover .fd-art-fallback {
+  background: var(--fd-frame, #29212a);
+  color: var(--fd-frame-text, #fff3eb);
+}

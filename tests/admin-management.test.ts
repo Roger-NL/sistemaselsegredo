@@ -23,6 +23,12 @@ describe("real management data validation", () => {
     expect(parseAdminAction({ type: "approve", userId: "uid-1" })).toMatchObject({ type: "approve", userId: "uid-1" });
     for (const input of [{ type: "delete", userId: "uid-1" }, { type: "approve", userId: "users/other" }, { type: "approve", userId: "uid-1", premium: true }]) expect(() => parseAdminAction(input)).toThrow();
   });
+  it("accepts a version token only for a valid edit", () => {
+    const expectedVersion = "a".repeat(64);
+    expect(parseAdminAction({ type: "edit", userId: "uid-1", draft, expectedVersion })).toMatchObject({ type: "edit", expectedVersion });
+    expect(() => parseAdminAction({ type: "edit", userId: "uid-1", draft, expectedVersion: "stale" })).toThrow();
+    expect(() => parseAdminAction({ type: "create", draft, expectedVersion })).toThrow();
+  });
   it("uses verified Auth claims for roles, never editable profile roles or legacy course percentages", () => {
     const user = managementUser(identity, { role: "manager", isAdmin: true, progress: 99, currentStreak: 200 });
     expect(user).toMatchObject({ role: "student", status: "active", progress: 0, lastLoginAt: null });

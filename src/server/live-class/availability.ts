@@ -17,19 +17,36 @@ function hoursFromConfig(timezone: string): TeacherHours | undefined {
     timezone: useFreeHours ? timezone : process.env.GOOGLE_CALENDAR_TIMEZONE || timezone };
 }
 
-export async function availableClassSlots(month: string, timezone: string, now: Date, requestedStart?: string) {
-  let slots = monthSlots(month, timezone, now, hoursFromConfig(timezone));
-  if (requestedStart) slots = slots.filter(slot => slot.start === requestedStart);
-  if (!slots.length || (!process.env.GOOGLE_CALENDAR_ID && !process.env.GOOGLE_CALENDAR_SERVICE_ACCOUNT)) return slots;
+export function teacherCalendarConfigured() {
+  return Boolean(process.env.GOOGLE_CALENDAR_ID || process.env.GOOGLE_CALENDAR_SERVICE_ACCOUNT);
+}
 
+async function teacherBusyTimes(start: string, end: string) {
+  if (!teacherCalendarConfigured()) return [];
   try {
     const { getTeacherBusyTimes } = await import("@/server/integrations/google-calendar");
-    const busy = await getTeacherBusyTimes(slots[0].start, slots[slots.length - 1].end);
-    return slots.filter(slot => {
-      const start = Date.parse(slot.start), end = Date.parse(slot.end);
-      return !busy.some(range => range.from < end && range.until > start);
-    });
+    return await getTeacherBusyTimes(start, end);
   } catch {
     throw new RequestPayloadError("Não foi possível consultar a agenda do professor. Tente novamente.", 503);
   }
+}
+
+function conflictsWithCalendar(start: string, end: string, busy: { from: number; until: number }[]) {
+  const startsAt = Date.parse(start), endsAt = Date.parse(end);
+  return busy.some(range => range.from < endsAt && range.until > startsAt);
+}
+
+export async function assertTeacherCalendarAvailable(start: string, end: string) {
+  if (conflictsWithCalendar(start, end, await teacherBusyTimes(start, end))) {
+    throw new RequestPayloadError("A agenda do professor já está ocupada nesse horário. Cancele o pedido para liberar uma nova escolha.", 409);
+  }
+}
+
+export async function availableClassSlots(month: string, timezone: string, now: Date, requestedStart?: string) {
+  let slots = monthSlots(month, timezone, now, hoursFromConfig(timezone));
+  if (requestedStart) slots = slots.filter(slot => slot.start === requestedStart);
+  if (!slots.length) return slots;
+
+  const busy = await teacherBusyTimes(slots[0].start, slots[slots.length - 1].end);
+  return slots.filter(slot => !conflictsWithCalendar(slot.start, slot.end, busy));
 }

@@ -10,6 +10,8 @@ vi.mock("@/features/landing/SignupForm", () => ({ SignupForm: ({ initialMode, de
 
 import StartPage from "@/app/comecar/page";
 import HomePage from "@/app/page";
+import { generateMetadata } from "@/app/dashboard/page";
+import sitemap from "@/app/sitemap";
 
 beforeEach(() => { mocks.cookie = undefined; vi.clearAllMocks(); });
 
@@ -19,6 +21,16 @@ describe("the dashboard entry from the home URL", () => {
     expect(HomePage).toThrow("REDIRECT:/dashboard");
     expect(mocks.verify).not.toHaveBeenCalled();
     expect(mocks.db).not.toHaveBeenCalled();
+  });
+  it("lists the public gallery as canonical and excludes the signed-in dashboard from indexing", async () => {
+    expect(await generateMetadata()).toMatchObject({ alternates: { canonical: "/dashboard" }, robots: { index: true, follow: true } });
+    expect(sitemap().map(entry => entry.url)).toContain("https://basedspeak.com/dashboard");
+    expect(sitemap().map(entry => entry.url)).not.toContain("https://basedspeak.com");
+
+    mocks.cookie = "verified-session";
+    mocks.verify.mockResolvedValueOnce({ uid: "student" });
+    expect(await generateMetadata()).toMatchObject({ robots: { index: false, follow: false } });
+    expect(mocks.verify).toHaveBeenCalledWith("verified-session", true);
   });
 });
 
@@ -55,9 +67,16 @@ describe("direct account entry", () => {
 
   it("lets an expired or forged session sign in again", async () => {
     mocks.cookie = "expired-or-forged";
-    mocks.verify.mockRejectedValueOnce(new Error("Invalid session"));
+    mocks.verify.mockRejectedValueOnce(Object.assign(new Error("Invalid session"), { code: "auth/session-cookie-expired" }));
     const html = renderToStaticMarkup(await StartPage({ searchParams: Promise.resolve({ modo: "entrar" }) }));
     expect(html).toContain('data-mode="login"');
     expect(mocks.verify).toHaveBeenCalledWith("expired-or-forged", true);
+  });
+  it("offers a retry instead of making a connected user sign in again during an outage", async () => {
+    mocks.cookie = "existing-session";
+    mocks.verify.mockRejectedValueOnce(Object.assign(new Error("Temporarily unavailable"), { code: "auth/internal-error" }));
+    const html = renderToStaticMarkup(await StartPage({ searchParams: Promise.resolve({ modo: "entrar" }) }));
+    expect(html).toContain("Tentar novamente");
+    expect(html).not.toContain('data-mode="login"');
   });
 });

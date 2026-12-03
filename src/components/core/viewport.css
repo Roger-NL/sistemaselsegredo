@@ -113,15 +113,6 @@ html body .study-shell[data-view=study] .study-footer { margin:0 auto; padding-b
   html body .study-shell .study-card-controls button { min-height:44px; padding-block:8px; }
 }
 
-/* Login fields may scroll, but submitting remains a separate, stable action. */
-html body .start-page .start-main { overflow:hidden; }
-html body .start-page .signup-card { display:flex; flex-direction:column; max-height:100%; min-height:0; }
-html body .start-page .signup-card-reading { min-height:0; overflow:auto; overscroll-behavior:contain; padding:0 4px 4px 0; }
-html body .start-page .signup-card-actions { flex-shrink:0; }
-html body .start-page .signup-card-actions .signup-submit { margin-top:6px; }
-@container public-viewport (min-width:480px) and (max-height:480px) {
-  html body .start-page .signup-card-reading { display:grid; grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr); column-gap:20px; }
-}
 html body .landing-hero-copy { max-height:100%; overflow:auto; overscroll-behavior:contain; }
 html body .landing-hero-actions { position:sticky; bottom:0; background:var(--paper); }
 

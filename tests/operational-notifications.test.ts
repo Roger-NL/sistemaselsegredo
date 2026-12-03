@@ -43,6 +43,8 @@ import { createConversation, saveLearning } from "@/server/workspace/service";
 import { operationalNotificationId } from "@/server/notifications/outbox";
 import { getNotificationSettings, processOperationalNotifications, updateNotificationSettings } from "@/server/notifications/service";
 import { GET as cron } from "@/app/api/cron/notifications/route";
+import { GET as retryCron } from "@/app/api/cron/notifications/retry/route";
+import vercelConfig from "../vercel.json";
 import { NotificationDeliveryError, sendOperationalEmail } from "@/server/notifications/provider";
 
 const student: RequestPrincipal = { uid: "student", email: "student@example.com", role: "student", source: "session_cookie", subscriptionStatus: "free" };
@@ -76,6 +78,18 @@ describe("durable operational events", () => {
     await saveFirstDayAccountReading(student, { revision: 0, snapshot: full });
     await saveFirstDayAccountReading(student, { revision: 1, snapshot: savedFirstDay(3) });
     await saveFirstDayAccountReading(student, { revision: 2, snapshot: full });
+    expect(pending()).toHaveLength(1);
+  });
+  it("keeps the explicit First Day reset revision durable and rejects stale progress after it", async () => {
+    memory.docs.set("users/student", { accountStatus: "active", name: "Student" });
+    const full = savedFirstDay();
+    await saveFirstDayAccountReading(student, { revision: 0, snapshot: full });
+    const requested = { revision: 1, snapshot: full, resetAll: true };
+    const reset = await saveFirstDayAccountReading(student, requested);
+    expect(reset).toMatchObject({ revision: 2, resetRevision: 2 });
+    expect(JSON.parse(reset.snapshot!)).toMatchObject({ pageId: null, counts: {}, readPages: [], tutorialSeen: false });
+    expect(await saveFirstDayAccountReading(student, requested)).toEqual(reset);
+    await expect(saveFirstDayAccountReading(student, { revision: 1, snapshot: full })).rejects.toMatchObject({ status: 409 });
     expect(pending()).toHaveLength(1);
   });
   it("does not invent a completion for an already complete saved study", async () => {
@@ -150,6 +164,24 @@ describe("safe delivery and manager configuration", () => {
     expect((await cron(new Request("https://example.com/api/cron/notifications"))).status).toBe(401);
     const response = await cron(new Request("https://example.com/api/cron/notifications", { headers: { authorization: "Bearer private-cron-test-key" } }));
     expect(response.status).toBe(200); expect(response.headers.get("cache-control")).toBe("private, no-store");
+  });
+  it("retries a transient morning failure at the evening cron using the same provider key", async () => {
+    expect(vercelConfig.crons).toEqual(expect.arrayContaining([
+      { path: "/api/cron/notifications", schedule: "0 8 * * *" },
+      { path: "/api/cron/notifications/retry", schedule: "0 20 * * *" },
+    ]));
+    vi.setSystemTime(new Date("2026-10-28T08:00:00Z"));
+    const [path] = await newSignup();
+    fetchMock.mockRejectedValueOnce(new Error("network timeout"));
+    const options = { headers: { authorization: "Bearer private-cron-test-key" } };
+    const first = await cron(new Request("https://example.com/api/cron/notifications", options));
+    expect(await first.json()).toMatchObject({ retry: 1 });
+    vi.setSystemTime(new Date("2026-10-28T20:59:00Z"));
+    expect((await retryCron(new Request("https://example.com/api/cron/notifications/retry"))).status).toBe(401);
+    const evening = await retryCron(new Request("https://example.com/api/cron/notifications/retry", options));
+    expect(await evening.json()).toMatchObject({ sent: 1 });
+    expect(memory.docs.get(path)).toMatchObject({ status: "sent", attempts: 2 });
+    expect(fetchMock.mock.calls[0][1].headers["Idempotency-Key"]).toBe(fetchMock.mock.calls[1][1].headers["Idempotency-Key"]);
   });
   it("rejects invalid provider responses without mistaking HTTP acceptance for a durable send result", async () => {
     fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({}) });

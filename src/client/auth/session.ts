@@ -21,7 +21,7 @@ export function createSessionSynchronizer(request: typeof fetch = fetch) {
       });
       if (!response.ok) {
         lastToken = null;
-        await clear().catch(() => undefined);
+        if (response.status < 500) await clear().catch(() => undefined);
         return false;
       }
       lastToken = token;

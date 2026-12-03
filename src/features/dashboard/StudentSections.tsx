@@ -28,6 +28,6 @@ export function StudentSections({ workspace, disabled }: { workspace: StudentWor
     <section className="student-section" id="atividades" aria-labelledby="student-activities-title"><div className="student-section-heading"><div><p className="dashboard-overline">O que você já fez</p><h2 id="student-activities-title" tabIndex={-1}>Minhas atividades.</h2></div></div>
       {workspace.activities.length ? <ol className="student-activities">{workspace.activities.map(activity => <li key={activity.id}><span className="student-activity-icon"><BookOpen size={17} aria-hidden="true"/></span><div><strong><BrowserText>{activity.title}</BrowserText></strong><time dateTime={activity.at}>{formatStudentDate(activity.at)}</time></div></li>)}</ol> : <div className="student-empty"><BookOpen size={24} aria-hidden="true"/><p>Ainda não há atividades registradas.</p><span>Ao praticar, seus registros aparecerão aqui.</span></div>}
     </section>
-    <TeacherContact key={`${account.id}:${learning.revision}`} conversations={workspace.conversations} disabled={disabled}/>
+    <TeacherContact key={`${account.id}:${learning.revision}`} accountId={account.id} conversations={workspace.conversations} disabled={disabled}/>
   </>;
 }

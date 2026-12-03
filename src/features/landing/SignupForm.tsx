@@ -1,6 +1,5 @@
 "use client";
 import { BrowserText } from "@/components/i18n/BrowserText";
-import { AutoFit } from "@/components/core/AutoFit";
 
 
 import Link from "next/link";
@@ -65,7 +64,7 @@ export function SignupForm({ initialMode, destination = "/dashboard" }: { initia
   }
 
   return <section className="signup-card" data-mode={mode} aria-labelledby="signup-title" aria-busy={disabled}>
-    <AutoFit className="signup-card-reading">
+    <div className="signup-card-reading">
     <p className="landing-eyebrow">{reset ? <BrowserText>{"VAMOS RECUPERAR SEU ACESSO"}</BrowserText> : <BrowserText>{"SEU ESPAÇO NO BASEDSPEAK"}</BrowserText>}</p>
     <h1 id="signup-title">{reset ? <BrowserText>{"Esqueceu a senha?"}</BrowserText> : signup ? <BrowserText>{"Comece por aqui."}</BrowserText> : <BrowserText>{"Bom te ver de volta."}</BrowserText>}</h1>
     <p className="signup-intro">{reset ? <BrowserText>{"Informe o e-mail usado com sua senha. Se você entra com Google, volte e use Continuar com Google."}</BrowserText> : signup ? <BrowserText>{"Crie sua conta para acessar os recursos do seu painel."}</BrowserText> : <BrowserText>{"Entre na sua conta para acessar seu painel."}</BrowserText>}</p>
@@ -75,13 +74,20 @@ export function SignupForm({ initialMode, destination = "/dashboard" }: { initia
       <fieldset disabled={disabled}>
         <legend className="signup-sr">{reset ? <BrowserText>{"Recuperação de senha"}</BrowserText> : signup ? <BrowserText>{"Criar conta por e-mail"}</BrowserText> : <BrowserText>{"Entrar por e-mail"}</BrowserText>}</legend>
         <label htmlFor="signup-email">E-mail<input id="signup-email" name="email" type="email" autoComplete="email" required maxLength={254} placeholder="voce@exemplo.com" /></label>
-        {!reset && <label htmlFor="signup-password"><BrowserText>Senha</BrowserText><div className="signup-password"><input id="signup-password" name="password" type={showPassword ? "text" : "password"} autoComplete={signup ? "new-password" : "current-password"} minLength={signup ? 6 : undefined} required aria-describedby={signup ? "password-hint" : undefined} /><button type="button" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"} aria-pressed={showPassword}>{showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}</button></div>{signup && <small id="password-hint">Pelo menos 6 caracteres.</small>}</label>}
+        {!reset && <div className="signup-password-field">
+          <label htmlFor="signup-password"><BrowserText>Senha</BrowserText></label>
+          <div className="signup-password">
+            <input id="signup-password" name="password" type={showPassword ? "text" : "password"} autoComplete={signup ? "new-password" : "current-password"} minLength={signup ? 6 : undefined} required aria-describedby={signup ? "password-hint" : undefined} />
+            <button type="button" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"} aria-pressed={showPassword}>{showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}</button>
+          </div>
+          {signup && <small id="password-hint">Pelo menos 6 caracteres.</small>}
+        </div>}
         {mode === "login" && <button type="button" className="signup-forgot" onClick={() => changeMode("reset")}>Esqueci minha senha</button>}
         {error && <p className="signup-error" role="alert" tabIndex={-1} ref={errorElement}><BrowserText>{error}</BrowserText></p>}
         {message && <p className="signup-message" role="status"><BrowserText>{message}</BrowserText></p>}
       </fieldset>
     </form>
-    </AutoFit>
+    </div>
     <div className="signup-card-actions">
     <button type="submit" form={formId} disabled={disabled} className="landing-cta signup-submit">{busy ? <><LoaderCircle size={17} className="signup-spinner" aria-hidden="true" /><BrowserText>Aguarde…</BrowserText></> : <>{reset ? <BrowserText>{"Enviar link de recuperação"}</BrowserText> : signup ? <BrowserText>{"Criar conta e continuar"}</BrowserText> : <BrowserText>{"Entrar no meu painel"}</BrowserText>}<ArrowUpRight size={18} aria-hidden="true" /></>}</button>
     {signup && <p className="signup-legal">Ao continuar, você concorda com os <Link href="/termos">Termos</Link> e a <Link href="/privacidade">Política de Privacidade</Link>.</p>}

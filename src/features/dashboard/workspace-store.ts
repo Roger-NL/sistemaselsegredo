@@ -1,9 +1,10 @@
 import { workspaceFetch, workspaceStorage } from "@/features/local-testing/sandbox";
-import type { LearningProgress, SaveLearningInput, StudentWorkspace, TeacherConversation } from "@/contracts/workspace";
+import type { LearningProgress, SaveLearningInput, StudentWorkspace, TeacherConversation, TeacherConversationPoll } from "@/contracts/workspace";
 import { canImportGuestLearning, GUEST_LEARNING_KEY, hasGuestLearning, readGuestLearning, writeGuestLearning, type GuestStorage } from "./guest-learning";
 import { decodeLessonAccountSnapshot } from "@/features/first-encounters/lesson-account-snapshot";
 import { getLessonDashboardSnapshot, LESSON_DASHBOARD_STORAGE } from "@/features/first-encounters/lesson-dashboard";
 import { LESSON_MECHANICS_STORAGE } from "@/features/first-encounters/lesson-mechanics";
+import { includeConversation, newestConversation } from "./conversation-feed";
 
 type SnapshotKey = "demoSnapshot" | "studySnapshot" | "lessonSnapshot";
 export type LearningRecovery = { uid: string; revision: number; baseVersion: number; local: Partial<Pick<SaveLearningInput, SnapshotKey>>; remote: LearningProgress | null };
@@ -41,6 +42,7 @@ export function createWorkspaceStore(fetcher: Fetcher, storage?: () => GuestStor
   let ticket = 0;
   let edits = 0;
   let contactEdits = 0;
+  let contactCursor = "";
   let editing = false;
   let draftEdits = 0;
   let importing = false;
@@ -311,26 +313,75 @@ export function createWorkspaceStore(fetcher: Fetcher, storage?: () => GuestStor
     try { await importingWork; } finally { if (importPromise === importingWork) { importPromise = null; importing = false; } }
   }
 
-  async function sendMessage(subject: string, body: string, conversationId?: string) {
+  async function refreshConversations() {
+    const owner = state.workspace;
+    if (!owner || state.status !== "ready") return;
+    const generation = state.generation;
+    const version = contactEdits;
+    const query = contactCursor ? `?cursor=${encodeURIComponent(contactCursor)}` : "";
+    const response = await fetcher(`/api/student/conversations${query}`, { cache: "no-store", credentials: "same-origin" });
+    if (generation !== state.generation || deny(response)) return;
+    const feed = await payload(response) as TeacherConversationPoll;
+    if (generation !== state.generation || contactEdits !== version || feed.accountId !== owner.account.id || state.workspace?.account.id !== owner.account.id) return;
+    contactCursor = feed.cursor;
+    if (!feed.conversations) return;
+    const current = state.workspace.conversations;
+    const previous = new Map(current.map(item => [item.id, item]));
+    const conversations = feed.conversations.map(item => newestConversation(previous.get(item.id), item));
+    if (conversations.length === current.length && conversations.every((item, index) => item === current[index])) return;
+    contactEdits++;
+    emit({ workspace: { ...state.workspace, conversations } });
+  }
+
+  async function markConversationRead(id: string, through: string, expectedAccountId?: string) {
+    const owner = state.workspace;
+    if (!owner || state.status !== "ready" || (expectedAccountId && owner.account.id !== expectedAccountId)) return;
+    const generation = state.generation;
+    const response = await fetcher(`/api/student/conversations/${encodeURIComponent(id)}/messages`, {
+      method: "PATCH", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Workspace-Uid": owner.account.id },
+      body: JSON.stringify({ through }),
+    });
+    if (generation !== state.generation || deny(response)) return;
+    const result = await payload(response) as { conversation: TeacherConversation };
+    if (generation !== state.generation || state.workspace?.account.id !== owner.account.id) return;
+    contactEdits++;
+    emit({ workspace: { ...state.workspace, conversations: includeConversation(state.workspace.conversations, result.conversation) } });
+  }
+
+  async function sendMessage(subject: string, body: string, conversationId?: string, requestId?: string, expectedAccountId?: string) {
     const owner = state.workspace;
     const generation = state.generation;
     if (!owner || state.status !== "ready") throw new Error("Atualize seu espaço antes de enviar.");
+    const accountId = owner.account.id;
+    const beforeSending = "A conta conectada mudou. Abra a conversa na conta correta antes de enviar.";
+    if (expectedAccountId && expectedAccountId !== accountId) throw new Error(beforeSending);
+    function currentWorkspace(message: string) {
+      const current = state.workspace;
+      if (generation !== state.generation || !current || current.account.id !== accountId) throw new Error(message);
+      return current;
+    }
+
     const check = await read();
+    currentWorkspace(beforeSending);
     if (deny(check)) throw new Error("Entre novamente para enviar sua mensagem.");
     const verified = await payload(check) as StudentWorkspace;
-    if (verified.account.id !== owner.account.id || generation !== state.generation) {
-      forgetPending(); replace(verified); throw new Error("A conta conectada mudou. Abra a conversa na conta correta antes de enviar.");
+    currentWorkspace(beforeSending);
+    if (verified.account.id !== accountId) {
+      replace(verified);
+      throw new Error(beforeSending);
     }
     const response = await fetcher(conversationId ? `/api/student/conversations/${encodeURIComponent(conversationId)}/messages` : "/api/student/conversations", {
-      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Workspace-Uid": owner.account.id },
-      body: JSON.stringify(conversationId ? { body } : { subject, body, ...(owner.account.canTest || subject === "Avaliação da Aula 1" || subject === "Avaliação da conversa da cafeteria" ? {learningRevision:owner.learning.revision}:{}) }),
+      method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json", "X-Workspace-Uid": accountId },
+      body: JSON.stringify(conversationId ? { body, requestId } : { subject, body, requestId, ...(owner.account.canTest || subject === "Avaliação da Aula 1" || subject === "Avaliação da conversa da cafeteria" ? {learningRevision:owner.learning.revision}:{}) }),
     });
+    const afterSending = "A conta conectada mudou. Atualize para conferir o envio.";
+    currentWorkspace(afterSending);
     if (deny(response)) throw new Error("Entre novamente para enviar sua mensagem.");
     const result = await payload(response) as { conversation: TeacherConversation };
-    if (generation !== state.generation || state.workspace?.account.id !== owner.account.id) throw new Error("A conta conectada mudou. Atualize para conferir o envio.");
-    const conversations = [result.conversation, ...state.workspace.conversations.filter(item => item.id !== result.conversation.id)];
+    const current = currentWorkspace(afterSending);
+    const conversations = includeConversation(current.conversations, result.conversation);
     contactEdits++;
-    emit({ workspace: { ...state.workspace, conversations } });
+    emit({ workspace: { ...current, conversations } });
     return result.conversation;
   }
 
@@ -404,7 +455,7 @@ export function createWorkspaceStore(fetcher: Fetcher, storage?: () => GuestStor
     activeControl = null; tweaking = false;
     emit({ ...initialState, generation: state.generation + 1 });
   }
-  return { subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, getSnapshot: () => state, getServerSnapshot: () => initialState, hasPendingChanges: () => editing || Boolean(state.conflict) || state.saving || Object.keys(pending).length > 0, load, refresh, checkForReset, flush, stage, beginEdit, endEdit, importGuestProgress, sendMessage, applyTestControl, resolveConflict, reset };
+  return { subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; }, getSnapshot: () => state, getServerSnapshot: () => initialState, hasPendingChanges: () => editing || Boolean(state.conflict) || state.saving || Object.keys(pending).length > 0, load, refresh, checkForReset, flush, stage, beginEdit, endEdit, importGuestProgress, sendMessage, refreshConversations, markConversationRead, applyTestControl, resolveConflict, reset };
 }
 
 export const studentWorkspace = createWorkspaceStore(workspaceFetch, workspaceStorage);

@@ -182,7 +182,7 @@ html:has(.lo-app.fd:not([data-fd-study])) { overflow: clip; }
 }
 .fd-cover > .fd-panels { position: absolute; inset: 0; z-index: -1; }
 .fd-cover .fd-room { display: block; width: 100%; height: 100%; object-fit: cover; }
-.fd[data-fd-edition] :is(.fd1-illustration, .fd1-study-art > img, .fd1-chair) {
+.fd[data-fd-edition] :is(.fd1-illustration, .fd1-study-art img, .fd1-chair) {
   --fd-art-fade-size: clamp(9px, 3vw, 21px);
   --fd-art-mask: linear-gradient(var(--fd-art-fade-direction, to bottom),
     transparent, #000 var(--fd-art-fade-size),
@@ -190,7 +190,7 @@ html:has(.lo-app.fd:not([data-fd-study])) { overflow: clip; }
   -webkit-mask-image: var(--fd-art-mask);
   mask-image: var(--fd-art-mask);
 }
-.fd[data-fd-edition] :is(.fd1-study-panel .fd1-study-art > img, .fd1-chair) {
+.fd[data-fd-edition] :is(.fd1-study-panel .fd1-study-art img, .fd1-chair) {
   --fd-art-fade-size: clamp(4px, 1.7vw, 10px);
 }
 .fd-cover-copy {

@@ -1,9 +1,9 @@
 "use client";
 
-import Image from "next/image";
 import { Hand } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { type FirstDayArt, storyImage } from "./content";
+import { FirstDayIllustration } from "./FirstDayIllustration";
 
 type Story = { id: string; image: FirstDayArt; portraitImage: FirstDayArt };
 type Point = readonly [x: number, y: number];
@@ -270,7 +270,7 @@ export function StoryPanel({ page, portrait, expanded = false, placement, varian
   }, [image, print, portrait, expanded, placement, variant]);
 
   return <div className="fd-scene fd1-scene" ref={frame}>
-    <Image className="fd-room fd1-illustration" src={image.src} width={image.width} height={image.height} alt={image.alt} loading="eager" unoptimized />
+    <FirstDayIllustration key={image.src} {...image} className="fd-room fd1-illustration" loading="eager" />
     <svg className="fd1-balloon-outline" aria-hidden="true"><path ref={outline} /></svg>
     <div ref={balloon} className="fd1-balloon" data-balloon={variant}
       data-fd-lettering={print.space ? print.readingOrder ?? "row" : undefined}>{children}</div>

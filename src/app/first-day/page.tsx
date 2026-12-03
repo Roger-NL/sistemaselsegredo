@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { getDashboardIdentity } from "@/server/dashboard/account";
+import { SessionVerificationUnavailable } from "@/server/auth/session-verification";
 import { getFirstDayAccountReading } from "@/server/first-day/reading";
+import { StudentAccountUnavailable } from "@/features/dashboard/StudentAccountUnavailable";
 import { FirstDay } from "@/features/first-day/FirstDay";
 import { coverSources, pages, partOnePortraitMedia, storyImage, usesCleanReading } from "@/features/first-day/content";
 
@@ -13,8 +15,14 @@ export const metadata: Metadata = {
 };
 
 export default async function FirstDayPage() {
-  const identity = await getDashboardIdentity();
-  const accountReading = identity ? await getFirstDayAccountReading(identity.uid) : undefined;
+  let identity;
+  try { identity = await getDashboardIdentity(); }
+  catch (error) {
+    if (error instanceof SessionVerificationUnavailable) return <StudentAccountUnavailable />;
+    throw error;
+  }
+  const accountReading = identity ? await getFirstDayAccountReading(identity.uid).catch(() => null) : undefined;
+  if (accountReading === null) return <StudentAccountUnavailable />;
   const openingScenes = pages.slice(0, 2).filter(usesCleanReading);
   const desktopMedia = `not all and ${partOnePortraitMedia}`;
   return <>

@@ -3,7 +3,7 @@ import { act, createElement, useEffect, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { firstDayStudy, type FirstDayAccountReading } from "@/features/first-day/first-day-account";
-import { flushFirstDayReading, importGuestFirstDay, useFirstDayStore } from "@/features/first-day/first-day-account-store";
+import { flushFirstDayReading, importGuestFirstDay, useFirstDayStore, type FirstDayAccountStore } from "@/features/first-day/first-day-account-store";
 import { decodeFirstDayProgress, encodeFirstDayProgress, firstDayGuestStorageKey, initialFirstDayProgress, recordFirstDayPageTurn, resetFirstDayProgress } from "@/features/first-day/first-day-progress";
 import { pages } from "@/features/first-day/content";
 
@@ -11,8 +11,20 @@ let seq = 0;
 const identity = (): FirstDayAccountReading => ({ uid: `reader-${++seq}`, revision: 0, snapshot: null });
 const snapshot = (position: number) => encodeFirstDayProgress({ ...initialFirstDayProgress, position, tutorialSeen: true });
 const result = (data: unknown, ok = true, status = ok ? 200 : 409) => ({ json: async () => data, ok, status });
-beforeEach(() => { localStorage.clear(); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); });
+beforeEach(() => { localStorage.clear(); sessionStorage.clear(); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); });
 afterEach(() => vi.unstubAllGlobals());
+
+async function mountReading(account: FirstDayAccountReading) {
+  let store!: FirstDayAccountStore;
+  function Reader() {
+    const reading = useFirstDayStore(account);
+    useEffect(() => { if ("getConflict" in reading) store = reading; }, [reading]);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Reader)));
+  return { store, close: () => act(async () => root.unmount()) };
+}
 
 it("keeps a read page across going backwards and reload, until its chapter is reset", () => {
   const left = { ...initialFirstDayProgress, position: 2 };
@@ -105,4 +117,125 @@ it("isolates a write after owner test mode starts in another tab and never repla
   expect(store.getSnapshot().position).toBe(0);
   expect(fetcher.mock.calls.filter(([, init]) => init.method === "PUT")).toHaveLength(1);
   await act(async () => root.unmount());
+});
+
+it("keeps this tab's progress on a write conflict until the reader chooses to overwrite the account", async () => {
+  const account = identity();
+  const remote = { ...account, revision: 1, snapshot: snapshot(1) };
+  const fetcher = vi.fn().mockResolvedValueOnce(result({ error: "Conflito" }, false))
+    .mockResolvedValueOnce(result(remote)).mockResolvedValueOnce(result(remote))
+    .mockImplementationOnce(async (_url, init) => result({ ...remote, revision: 2, snapshot: JSON.parse(init.body).snapshot }));
+  vi.stubGlobal("fetch", fetcher);
+  const { store, close } = await mountReading(account);
+  const key = `basedspeak:first-day:account:${account.uid}`;
+  try {
+    store.update(progress => ({ ...progress, position: 4 }));
+    await expect(store.flush()).rejects.toThrow("Conflito");
+    expect(store.getSnapshot().position).toBe(4);
+    expect(store.getConflict()).toMatchObject({ local: { position: 4 }, remote });
+    expect(JSON.parse(sessionStorage.getItem(key)!)).toMatchObject({ revision: 1, conflict: true });
+    await expect(store.flush()).rejects.toThrow("escolher qual percurso");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    await store.resolveConflict("local");
+    expect(JSON.parse(fetcher.mock.calls[3][1].body).revision).toBe(1);
+    expect(store.getConflict()).toBeNull();
+    expect(store.getSnapshot().position).toBe(4);
+    expect(sessionStorage.getItem(key)).toBeNull();
+  } finally { await close(); }
+});
+
+it("recovers a stale browser draft and lets the reader explicitly keep the account version", async () => {
+  const account = { ...identity(), revision: 2, snapshot: snapshot(1) };
+  const key = `basedspeak:first-day:account:${account.uid}`;
+  localStorage.setItem(key, JSON.stringify({ revision: 1, snapshot: snapshot(4) }));
+  const fetcher = vi.fn().mockResolvedValue(result(account));
+  vi.stubGlobal("fetch", fetcher);
+  const { store, close } = await mountReading(account);
+  try {
+    expect(store.getSnapshot().position).toBe(4);
+    expect(store.getConflict()?.remote.revision).toBe(2);
+    await store.resolveConflict("account");
+    expect(store.getSnapshot().position).toBe(1);
+    expect(store.getConflict()).toBeNull();
+    expect(fetcher.mock.calls.every(([, options]) => options?.method !== "PUT")).toBe(true);
+  } finally { await close(); }
+});
+
+it("never restores a draft that predates a manager reset followed by a newer save", async () => {
+  const account = { ...identity(), revision: 2, snapshot: snapshot(4) };
+  const newer = { ...account, revision: 5, resetRevision: 4, snapshot: snapshot(1) };
+  const fetcher = vi.fn().mockResolvedValueOnce(result({ error: "Conflito" }, false)).mockResolvedValueOnce(result(newer));
+  vi.stubGlobal("fetch", fetcher);
+  const { store, close } = await mountReading(account);
+  try {
+    store.update(progress => ({ ...progress, position: 7 }));
+    await expect(store.flush()).rejects.toThrow("Conflito");
+    expect(store.getSnapshot().position).toBe(1);
+    expect(store.getConflict()).toBeNull();
+    await store.resolveConflict("local");
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    const key = `basedspeak:first-day:account:${account.uid}`;
+    expect(sessionStorage.getItem(key)).toBeNull();
+    expect(localStorage.getItem(key)).toBeNull();
+  } finally { await close(); }
+});
+
+it("rechecks the remote revision before replacing it with this tab's saved draft", async () => {
+  const account = identity();
+  const remote = { ...account, revision: 1, snapshot: snapshot(1) };
+  const later = { ...remote, revision: 2, snapshot: snapshot(2) };
+  const fetcher = vi.fn().mockResolvedValueOnce(result({ error: "Conflito" }, false))
+    .mockResolvedValueOnce(result(remote)).mockResolvedValueOnce(result(later));
+  vi.stubGlobal("fetch", fetcher);
+  const { store, close } = await mountReading(account);
+  try {
+    store.update(progress => ({ ...progress, position: 4 }));
+    await expect(store.flush()).rejects.toThrow("Conflito");
+    await expect(store.resolveConflict("local")).rejects.toThrow("mudou de novo");
+    expect(store.getConflict()).toMatchObject({ local: { position: 4 }, remote: later });
+    expect(fetcher.mock.calls.filter(([, options]) => options?.method === "PUT")).toHaveLength(1);
+  } finally { await close(); }
+});
+
+it("keeps an unresolved partial reset intact and clears it only when the full reset is acknowledged", async () => {
+  const account = { ...identity(), revision: 2, snapshot: snapshot(1) };
+  const key = `basedspeak:first-day:account:${account.uid}`;
+  const local = encodeFirstDayProgress({ ...initialFirstDayProgress, position: 4, tutorialSeen: true, sound: false });
+  localStorage.setItem(key, JSON.stringify({ revision: 1, snapshot: local }));
+  const response = Promise.withResolvers<ReturnType<typeof result>>();
+  const fetcher = vi.fn(async (_url, init) => init?.method === "PUT" ? response.promise : result(account));
+  vi.stubGlobal("fetch", fetcher);
+  const { store, close } = await mountReading(account);
+  try {
+    expect(store.getConflict()).toMatchObject({ local: { position: 4 }, remote: account });
+    await expect(store.reset(1)).rejects.toThrow("Escolha qual percurso");
+    expect(store.getSnapshot().position).toBe(4);
+    expect(fetcher.mock.calls.some(([, init]) => init?.method === "PUT")).toBe(false);
+
+    const reset = store.reset("all");
+    await Promise.resolve();
+    const [, options] = fetcher.mock.calls.find(([, init]) => init?.method === "PUT")!;
+    const sent = JSON.parse(options.body) as { revision: number; snapshot: string; resetAll: boolean };
+    expect(options.headers["X-Workspace-Uid"]).toBe(account.uid);
+    expect(sent).toMatchObject({ revision: 2, resetAll: true });
+    expect(decodeFirstDayProgress(sent.snapshot)).toMatchObject({ position: 0, counts: {}, sound: false });
+    expect(store.getSnapshot().position).toBe(4);
+    response.resolve(result({ ...account, revision: 3, resetRevision: 3, snapshot: sent.snapshot }));
+    await reset;
+    expect(store.getSnapshot()).toMatchObject({ position: 0, attempts: {}, sound: false });
+    expect(store.getConflict()).toBeNull();
+    expect(sessionStorage.getItem(key)).toBeNull();
+    expect(localStorage.getItem(key)).toBeNull();
+  } finally { await close(); }
+});
+
+it("preserves the account reading when a confirmed reset is rejected", async () => {
+  const account = { ...identity(), revision: 2, snapshot: snapshot(4) };
+  const fetcher = vi.fn().mockResolvedValue(result({ error: "Servidor indisponível" }, false, 503));
+  vi.stubGlobal("fetch", fetcher);
+  const { store, close } = await mountReading(account);
+  try {
+    await expect(store.reset("all")).rejects.toThrow("Servidor indisponível");
+    expect(store.getSnapshot()).toMatchObject({ position: 4, tutorialSeen: true });
+  } finally { await close(); }
 });

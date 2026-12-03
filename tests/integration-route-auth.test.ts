@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ principal: vi.fn(), database: vi.fn() }));
 vi.mock("@/server/auth/principal", () => ({ getRequestPrincipal: mocks.principal }));
 vi.mock("@/server/firebase", () => ({ getAdminDb: mocks.database }));
+vi.mock("@/server/http/rate-limit", async importOriginal => ({ ...await importOriginal<typeof import("@/server/http/rate-limit")>(), consumeRateLimit: vi.fn() }));
 
 import * as invites from "@/app/api/admin/invite-codes/route";
 import * as invite from "@/app/api/auth/invite/route";
@@ -52,5 +53,25 @@ describe("preserved API authorization boundaries", () => {
       expect(response.status).toBe(401);
     }
     expect(mocks.database).not.toHaveBeenCalled();
+  });
+  it("redeems a valid invitation for an account whose prior Premium term expired", async () => {
+    mocks.principal.mockResolvedValue({ uid: "student", role: "student" });
+    const update = vi.fn();
+    mocks.database.mockReturnValue({
+      collection: (name: string) => ({ doc: (id: string) => ({ name, id }) }),
+      runTransaction: (operation: (tx: object) => unknown) => operation({
+        get: async (ref: { name: string }) => ({ exists: true, ref, data: () => ref.name === "users"
+          ? { subscriptionStatus: "premium", subscriptionExpiresAt: "2001-01-01T00:00:00Z" }
+          : { status: "unused", expiresAt: Date.now() + 60_000 } }),
+        update,
+      }),
+    });
+    const response = await invite.POST(new Request("http://localhost/api/auth/invite", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code: "BS-ABCDEF01-12345678" }),
+    }));
+    expect(response.status).toBe(200);
+    expect(update).toHaveBeenCalledWith({ name: "users", id: "student" }, expect.objectContaining({
+      subscriptionStatus: "premium", subscriptionExpiresAt: expect.any(String),
+    }));
   });
 });

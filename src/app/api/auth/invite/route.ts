@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getAdminDb } from "@/server/firebase";
 import { RequestAuthError, requireRequestPrincipal } from "@/server/auth/request-auth";
-import { buildPremiumAccessUpdate } from "@/server/access/service";
+import { buildPremiumAccessUpdate, resolveSubscriptionAccess } from "@/server/access/service";
 import {
   getHashedInviteDocumentId,
   getInviteCodeLastFour,
@@ -132,7 +132,7 @@ export async function POST(req: Request) {
 
       const userData = userSnapshot.data() ?? {};
 
-      if (userData.subscriptionStatus === "premium") {
+      if (resolveSubscriptionAccess(userData) === "premium") {
         return { kind: "already_premium" as const };
       }
 

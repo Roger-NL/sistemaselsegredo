@@ -151,8 +151,9 @@ export function StoryArc({ progress, primary = false }: {
             const selected = slot === "front";
             const label = entry.available ? firstStatus : "Em breve";
             return <div className="story-arc__book" data-slot={slot} data-story={entry.id} key={entry.id}>
-              <Image className="story-arc__art" src={`/dashboard/${entry.id}-poster.webp`} alt="" fill unoptimized
-                loading="eager" fetchPriority={entry.available ? "high" : "low"} draggable={false}/>
+              <Image className="story-arc__art" src={`/dashboard/${entry.id}-poster.webp`} alt="" fill
+                sizes="(max-width: 767px) clamp(152px, 50.26vw, 224px), (max-width: 1200px) 30vw, 364px"
+                loading={selected ? "eager" : "lazy"} fetchPriority={selected ? "high" : "low"} draggable={false}/>
               <span className="story-arc__spine" aria-hidden="true"><small>{label}</small><b>{entry.title}</b></span>
               {entry.available && <span className="story-arc__flag" aria-hidden="true"><StatusIcon size={13}/>{firstStatus}</span>}
               {selected && entry.available

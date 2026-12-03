@@ -5,6 +5,7 @@ import {
   type RequestPrincipal,
   type RequestPrincipalOptions,
 } from "@/server/auth/principal";
+import { SessionVerificationUnavailable } from "@/server/auth/session-verification";
 
 export class RequestAuthError extends Error {
   status: number;
@@ -28,7 +29,12 @@ export async function requireRequestPrincipal(
   req?: Request,
   options: RequestPrincipalOptions = {}
 ): Promise<RequestPrincipal> {
-  const principal = await getRequestPrincipal(req, options);
+  let principal;
+  try { principal = await getRequestPrincipal(req, options); }
+  catch (error) {
+    if (error instanceof SessionVerificationUnavailable) throw new RequestAuthError(error.message, 503);
+    throw error;
+  }
 
   if (!principal) {
     throw new RequestAuthError(getAuthErrorMessage(options));

@@ -71,6 +71,7 @@ export interface PaymentAttemptRecord {
   externalReference: string;
   billingType: CheckoutPaymentMethod;
   lastWebhookEvent?: string;
+  lastWebhookAt?: number;
   paidAt?: string;
   createdAt: string;
   updatedAt: string;
@@ -112,6 +113,7 @@ export type PaymentReconciliationStatus =
 export type PaymentReconciliationReason =
   | "tracked_attempt"
   | "tracked_pending_snapshot"
+  | "tracked_checkout_intent"
   | "provider_reference_match_without_plan"
   | "missing_attempt"
   | "missing_plan"

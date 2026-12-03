@@ -8,6 +8,7 @@ type Data = Record<string, unknown>;
 const memory = vi.hoisted(() => {
   const docs = new Map<string, Data>();
   const users = new Map<string, Data>();
+  const queryReads = vi.fn<(path: string) => void>();
   let sequence = 0, failCommit = false;
   function snapshot(path: string) { return { id: path.split("/").at(-1)!, exists: docs.has(path), data: () => docs.get(path) }; }
   function ref(path: string) {
@@ -15,6 +16,7 @@ const memory = vi.hoisted(() => {
   }
   function query(path: string, filters: [string, unknown][] = [], order?: string, limit?: number) {
     return { doc: (id?: string) => ref(`${path}/${id || `id-${++sequence}`}`), where: (key: string, _op: string, value: unknown) => query(path, [...filters, [key, value]], order, limit), orderBy: (key: string) => query(path, filters, key, limit), limit: (n: number) => query(path, filters, order, n), get: async () => {
+      queryReads(path);
       let entries = [...docs.entries()].filter(([key, value]) => key.startsWith(`${path}/`) && key.slice(path.length + 1).indexOf("/") === -1 && filters.every(([k, v]) => value[k] === v));
       if (order) entries = entries.sort((a, b) => String(b[1][order]).localeCompare(String(a[1][order])));
       if (limit) entries = entries.slice(0, limit);
@@ -41,12 +43,14 @@ const memory = vi.hoisted(() => {
     generatePasswordResetLink: vi.fn(async () => "https://example.firebaseapp.com/__/auth/action?mode=resetPassword&oobCode=private"),
     deleteUser: vi.fn(async (uid: string) => { users.delete(uid); }),
   };
-  return { docs, users, auth, failNextCommit: () => { failCommit = true; }, db: { collection: query, batch: writes, runTransaction: async <T>(callback: (tx: ReturnType<typeof writes>) => Promise<T>) => { const tx = writes(); const result = await callback(tx); await tx.commit(); return result; } } };
+  return { docs, users, auth, queryReads, failNextCommit: () => { failCommit = true; }, db: { collection: query, batch: writes, runTransaction: async <T>(callback: (tx: ReturnType<typeof writes>) => Promise<T>) => { const tx = writes(); const result = await callback(tx); await tx.commit(); return result; } } };
 });
 vi.mock("@/server/firebase", () => ({ getAdminDb: () => memory.db, getAdminAuth: () => memory.auth }));
 vi.mock("@/server/http/rate-limit", () => ({ consumeRateLimit: vi.fn(async () => undefined) }));
+vi.mock("@/server/notifications/background", () => ({ scheduleOperationalNotifications: vi.fn() }));
 import { getManagementSnapshot, mutateManagement } from "@/server/management/service";
 import { appendConversationMessage, createConversation, getStudentWorkspace, importGuestLearning, saveLearning } from "@/server/workspace/service";
+import { markConversationRead, pollConversations } from "@/server/workspace/conversations";
 const manager: RequestPrincipal = { uid: "manager", email: "manager@example.com", role: "admin", source: "session_cookie", subscriptionStatus: "free" };
 const student: RequestPrincipal = { ...manager, uid: "student", email: "student@example.com", role: "student" };
 const study = accountLesson(1);
@@ -127,6 +131,28 @@ describe("connected student and manager services", () => {
     await mutateManagement(manager, { type: "edit", userId: "student", draft: { name: "Edited", email: student.email!, role: "student", notes: "note" } });
     expect(memory.docs.get("users/student")).toMatchObject({ subscriptionStatus: "premium", paymentId: "preserve", name: "Edited" });
   });
+  it("rejects stale drafts after another manager changes the role, including drafts from old clients", async () => {
+    memory.users.set(student.uid, { ...memory.users.get(student.uid), customClaims: { admin: true, extraClaim: true } });
+    const snapshot = await getManagementSnapshot(manager);
+    const before = snapshot.users.find(user => user.id === student.uid)!;
+    expect(before.editVersion).toMatch(/^[a-f0-9]{64}$/);
+    const edit = { type: "edit" as const, userId: student.uid, expectedVersion: before.editVersion };
+    const draft = { name: before.name, email: before.email, notes: before.notes, role: before.role };
+    await mutateManagement(manager, { ...edit, draft: { ...draft, role: "student", notes: "Acesso revogado" } });
+
+    const staleDraft = { ...draft, name: "Nome antigo editado" };
+    for (const expectedVersion of [before.editVersion, undefined]) {
+      await expect(mutateManagement(manager, { ...edit, expectedVersion, draft: staleDraft })).rejects.toMatchObject({ status: 409 });
+    }
+    expect(memory.users.get(student.uid)?.customClaims).toEqual({ admin: false, extraClaim: true });
+    expect(memory.docs.get(`users/${student.uid}`)).toMatchObject({ name: before.name, managementNotes: "Acesso revogado" });
+    expect(memory.auth.setCustomUserClaims).toHaveBeenCalledTimes(1);
+
+    const after = (await getManagementSnapshot(manager)).users.find(user => user.id === student.uid)!;
+    await mutateManagement(manager, { ...edit, expectedVersion: after.editVersion, draft: { ...draft, name: "Nome atual", role: "student", notes: after.notes } });
+    expect(memory.auth.setCustomUserClaims).toHaveBeenCalledTimes(1);
+    await expect(mutateManagement(manager, { ...edit, expectedVersion: after.editVersion, draft: { ...draft, role: "student" } })).rejects.toMatchObject({ status: 409 });
+  });
   it("saves progress to the account, exposes it to management, and rejects writes predating a manager reset", async () => {
     const saved = await saveLearning(student, { revision: 0, saveVersion: 0, lessonSnapshot: study });
     expect(saved.learning.studyCompleted).toBe(1);
@@ -176,6 +202,51 @@ describe("connected student and manager services", () => {
     expect(workspace.conversations[0].status).toBe("answered");
     expect(workspace.activities.some(item => item.title.includes("Professor respondeu"))).toBe(true);
     expect((await getManagementSnapshot(manager)).activity[0].description).toContain("Resposta ao aluno");
+  });
+  it("deduplicates uncertain message retries and keeps read markers scoped to the reader", async () => {
+    const draft = { subject: "Dúvida", body: "Uma pergunta", requestId: "student-request-001" };
+    const { conversation } = await createConversation(student, draft);
+    expect((await createConversation(student, draft)).conversation.id).toBe(conversation.id);
+    await expect(createConversation(student, { ...draft, body: "Outra mensagem" })).rejects.toMatchObject({ status: 409 });
+    const inbox = await pollConversations(manager, null, true, student.uid);
+    expect(inbox.conversations?.[0]).toMatchObject({ status: "open", unread: 1 });
+    expect((await pollConversations(manager, inbox.cursor, true, student.uid)).conversations).toBeUndefined();
+    expect((await markConversationRead(manager, conversation.id, { through: conversation.messages[0].id }, true)).conversation.unread).toBe(0);
+    expect((await pollConversations(manager, inbox.cursor, true, student.uid)).conversations?.[0]).toMatchObject({ status: "open", unread: 0, updatedAt: conversation.updatedAt });
+
+    const reply = { body: "Uma resposta", status: "answered", requestId: "teacher-request-001" };
+    const first = await appendConversationMessage(manager, conversation.id, reply, true);
+    const replay = await appendConversationMessage(manager, conversation.id, reply, true);
+    expect(replay.conversation.messages).toEqual(first.conversation.messages);
+    const last = await appendConversationMessage(manager, conversation.id, { body: "Outra resposta" }, true);
+    const replies = await pollConversations(student, null);
+    expect(replies.conversations?.[0]).toMatchObject({ status: "answered", unread: 2 });
+    await expect(markConversationRead({ ...student, uid: "other" }, conversation.id, { through: last.conversation.messages.at(-1)!.id })).rejects.toMatchObject({ status: 404 });
+    expect((await markConversationRead(student, conversation.id, { through: first.conversation.messages.at(-1)!.id })).conversation.unread).toBe(1);
+    expect((await markConversationRead(student, conversation.id, { through: last.conversation.messages.at(-1)!.id })).conversation.unread).toBe(0);
+    expect((await markConversationRead(student, conversation.id, { through: first.conversation.messages.at(-1)!.id })).conversation.unread).toBe(0);
+    expect((await getStudentWorkspace(student)).activities).toHaveLength(3);
+    expect((await getManagementSnapshot(manager)).activity).toHaveLength(2);
+  });
+  it("loads legacy threads once and checks only the feed version until a new message commits", async () => {
+    memory.docs.set("teacher_conversations/legacy", { userId: student.uid, subject: "Conversa antiga", status: "open", messages: [] });
+    const first = await pollConversations(manager, null, true);
+    expect(first.conversations?.map(conversation => conversation.id)).toEqual(["legacy"]);
+    expect(memory.queryReads).toHaveBeenCalledOnce();
+    expect(await pollConversations(manager, first.cursor, true)).toEqual({ accountId: manager.uid, cursor: first.cursor });
+    expect(memory.queryReads).toHaveBeenCalledOnce();
+
+    const draft = { subject: "Nova conversa", body: "Olá", requestId: "student-request-version" };
+    memory.failNextCommit();
+    await expect(createConversation(student, draft)).rejects.toThrow("DB unavailable");
+    expect(await pollConversations(manager, first.cursor, true)).not.toHaveProperty("conversations");
+    const { conversation } = await createConversation(student, draft);
+    const updated = await pollConversations(manager, first.cursor, true);
+    expect(updated.conversations?.[0]?.id).toBe(conversation.id);
+    expect(memory.queryReads).toHaveBeenCalledTimes(2);
+    await createConversation(student, draft);
+    expect(await pollConversations(manager, updated.cursor, true)).not.toHaveProperty("conversations");
+    expect(memory.queryReads).toHaveBeenCalledTimes(2);
   });
   it("enforces conversation ownership and closure, and rejects oversized messages", async () => {
     const { conversation } = await createConversation(student, { subject: "Dúvida", body: "Pergunta" });

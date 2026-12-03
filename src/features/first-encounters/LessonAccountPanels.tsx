@@ -33,6 +33,6 @@ function ConnectedAccountPanel({ section }: { section: "live" | "teacher" }) {
   const workspace = state.workspace;
   return <div className="lesson-account-panels" data-account-section={section}>
     {section === "live" ? <StudentLiveClass workspace={workspace} disabled={state.status !== "ready"}/>
-      : <TeacherContact key={workspace.account.id} conversations={workspace.conversations} disabled={state.status !== "ready"}/>}
+      : <TeacherContact key={workspace.account.id} accountId={workspace.account.id} conversations={workspace.conversations} disabled={state.status !== "ready"}/>}
   </div>;
 }

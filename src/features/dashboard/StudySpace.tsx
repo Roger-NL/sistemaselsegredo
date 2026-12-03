@@ -24,7 +24,7 @@ export function StudySpace({ booking, conversation, study, onNavigate }: {
       status: booking ? LIVE_CLASS_LABELS[booking.status] : "", action: booking && booking.status !== "cancelled" ? "Ver minha aula" : "Agendar minha aula", icon: CalendarDays },
     { id: "contato", title: "Conversas",
       description: awaitingReply ? "Mensagem enviada. Aguardando resposta do professor." : "Envie uma dúvida e acompanhe as respostas do professor.",
-      status: hasReply ? "Professor respondeu" : awaitingReply ? "Aguardando resposta" : "",
+      status: hasReply ? conversation?.unread ? "Nova resposta do professor" : "Professor respondeu" : awaitingReply ? "Aguardando resposta" : "",
       action: hasReply ? "Ler resposta" : "Falar com o professor", icon: MessageCircleMore },
   ] as const;
   return <section className="study-space" aria-labelledby="study-space-title">

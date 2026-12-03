@@ -24,7 +24,7 @@ describe("student follow-up grounded in saved account data", () => {
     expect(started.studyTotal).toBe(36);
     expect(started.studyCompleted).toBe(35);
     expect(started.progress).toBe(97);
-    expect(journeyStage(started)).toBe("study");
+    expect(journeyStage(started)).toBe("conversation");
     const legacy = user({ demoSnapshot: "retired", studyCompleted: 24, demoPercent: 100 });
     expect(legacy.progress).toBe(0); expect(journeyStage(legacy)).toBe("not_started");
   });

@@ -9,11 +9,13 @@ import type { StudentWorkspace } from "@/contracts/workspace";
 import type { WorkspaceState } from "@/features/dashboard/workspace-store";
 
 const mocks = vi.hoisted(() => ({ state: null as WorkspaceState | null,
-  refresh: vi.fn(async () => {}), flush: vi.fn(async () => {}), clear: vi.fn(), replace: vi.fn(), routerRefresh: vi.fn(), logout: vi.fn(async () => {}) }));
+  refresh: vi.fn(async () => {}), refreshConversations: vi.fn(async () => {}), markConversationRead: vi.fn(async () => {}),
+  flush: vi.fn(async () => {}), clear: vi.fn(), replace: vi.fn(), routerRefresh: vi.fn(), logout: vi.fn(async () => {}) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace: mocks.replace, refresh: mocks.routerRefresh }) }));
 vi.mock("@/client/auth/service", () => ({ logout: mocks.logout }));
 vi.mock("@/features/dashboard/use-student-workspace", () => ({ useStudentWorkspace: () => ({ ...mocks.state, refresh: mocks.refresh }) }));
-vi.mock("@/features/dashboard/workspace-store", () => ({ studentWorkspace: { getSnapshot: () => mocks.state, flush: mocks.flush, reset: mocks.clear } }));
+vi.mock("@/features/dashboard/workspace-store", () => ({ studentWorkspace: { getSnapshot: () => mocks.state, flush: mocks.flush, reset: mocks.clear,
+  refreshConversations: mocks.refreshConversations, markConversationRead: mocks.markConversationRead } }));
 vi.mock("@/features/first-encounters/useLessonSounds", () => ({ useLessonSounds: () => ({ play: vi.fn(), muted: false, toggleMuted: vi.fn() }) }));
 vi.mock("@/features/dashboard/LearningConflict", () => ({ LearningConflict: () => null }));
 import { Dashboard } from "@/features/dashboard/Dashboard";
@@ -219,6 +221,43 @@ describe("the main account dashboard", () => {
     expect(host.textContent).toContain("Nome atualizado."); expect(mocks.refresh).toHaveBeenCalled();
     expect(host.querySelector('a[href="/dashboard?painel=conta"]')).toBeNull();
   });
+  it("invalidates the open profile draft when the signed-in account changes", async () => {
+    const fetcher = vi.fn(async () => Response.json({ name: "Nome antigo" }));
+    vi.stubGlobal("fetch", fetcher);
+    await mount();
+    await click(button("Minha conta"));
+    await typeName("Nome antigo");
+    const dialog = host.querySelector<HTMLDialogElement>('[aria-labelledby="lesson-account-title"]')!;
+    const form = dialog.querySelector("form")!;
+    mocks.state!.workspace!.account = { id: "another-student", name: "Novo aluno", email: "outro@example.com", status: "active", role: "student" };
+    await mount();
+    expect(dialog.open).toBe(false);
+    expect(form.querySelector('input[name="name"]')).toHaveProperty("value", "");
+    expect(form.querySelector('input[type="email"]')).toHaveProperty("value", "julia@example.com");
+    await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(mocks.routerRefresh).toHaveBeenCalled();
+  });
+  it("binds an in-flight deep-linked profile save to the original account and ignores its result after switching", async () => {
+    let respond!: (response: Response) => void;
+    const response = new Promise<Response>(resolve => { respond = resolve; });
+    const fetcher = vi.fn(() => response);
+    vi.stubGlobal("fetch", fetcher);
+    window.history.replaceState(null, "", "/dashboard?painel=conta");
+    await mount();
+    const dialog = host.querySelector<HTMLDialogElement>('[aria-labelledby="lesson-account-title"]')!;
+    expect(dialog.open).toBe(true);
+    await typeName("Nome da outra sessão");
+    const form = dialog.querySelector("form")!;
+    await act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    expect(fetcher).toHaveBeenCalledWith("/api/account/profile", expect.objectContaining({ headers: expect.objectContaining({ "X-Workspace-Uid": "student" }) }));
+    mocks.state!.workspace!.account = { id: "another-student", name: "Novo aluno", email: "outro@example.com", status: "active", role: "student" };
+    await mount();
+    await act(async () => respond(Response.json({ name: "Nome da outra sessão" })));
+    expect(dialog.open).toBe(false);
+    expect(host.textContent).not.toContain("Nome atualizado.");
+    expect(mocks.refresh).not.toHaveBeenCalled();
+  });
   it("keeps the public reading available and account support reachable when the workspace has an error", async () => {
     mocks.state!.workspace!.account.status = "pending"; await mount(); expect(link("Começar a ler")?.getAttribute("href")).toBe("/first-day");
     mocks.state!.workspace!.account.status = "suspended"; mocks.state!.error = "Seu acesso à aula está indisponível.";
@@ -285,6 +324,26 @@ describe("the main account dashboard", () => {
     const fetcher = vi.fn(async () => new Response(null, { status: 204 })); vi.stubGlobal("fetch", fetcher); await mount(); await click(button("Minha conta")); await click(button("Sair da conta"));
     expect(mocks.flush).toHaveBeenCalledOnce(); expect(fetcher).toHaveBeenCalledWith("/api/auth/session", { method: "DELETE", credentials: "same-origin" });
     expect(mocks.clear).toHaveBeenCalledOnce(); expect(mocks.replace).toHaveBeenCalledWith("/dashboard"); expect(mocks.logout).toHaveBeenCalledOnce();
+  });
+  it("signs out with an unresolved First Day conflict and preserves its local draft", async () => {
+    const snapshot = JSON.stringify({ pageId: "ana-introduces-herself", sound: true });
+    const local = JSON.stringify({ pageId: "ana-makes-room", sound: true });
+    accountReading = { uid: "qa-conflict-on-signout", revision: 3, snapshot };
+    mocks.state!.workspace!.account.id = accountReading.uid;
+    const key = `basedspeak:first-day:account:${accountReading.uid}`;
+    sessionStorage.setItem(key, JSON.stringify({ revision: 2, snapshot: local }));
+    const fetcher = vi.fn(async (_url: string, init?: RequestInit) =>
+      init?.method === "DELETE" ? new Response(null, { status: 204 }) : Response.json(accountReading));
+    vi.stubGlobal("fetch", fetcher);
+    await mount();
+    await click(button("Minha conta"));
+    expect(host.querySelector("dialog[open]")?.textContent).toContain("rascunho do First Day");
+    await click(button("Sair da conta"));
+    expect(fetcher).toHaveBeenCalledWith("/api/auth/session", { method: "DELETE", credentials: "same-origin" });
+    expect(mocks.logout).toHaveBeenCalledOnce();
+    expect(host.querySelector(".dashboard-form-error")).toBeNull();
+    expect(JSON.parse(sessionStorage.getItem(key)!)).toMatchObject({ revision: 3, snapshot: local, conflict: true });
+    sessionStorage.removeItem(key);
   });
   it("preserves teacher conversations and escapes message content", () => {
     const conversation = { id: "thread", userId: "student", userName: "Julia", userEmail: "", subject: "Dúvida real", status: "answered" as const, createdAt: "2026-11-01", updatedAt: "2026-11-02", messages: [{ id: "reply", authorId: "manager", authorName: "Professor", role: "manager" as const, body: "Resposta <script>alert(1)</script>", at: "2026-11-02" }] };

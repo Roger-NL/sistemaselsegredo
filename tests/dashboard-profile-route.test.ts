@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({ identity: vi.fn(), doc: vi.fn(), update: vi.fn
 vi.mock("@/server/dashboard/account", () => ({ getDashboardIdentity: mocks.identity }));
 vi.mock("@/server/firebase", () => ({ getAdminDb: () => ({ collection: () => ({ doc: mocks.doc }) }) }));
 import { PATCH } from "@/app/api/account/profile/route";
+import { SessionVerificationUnavailable } from "@/server/auth/session-verification";
 
 function request(body: unknown, origin: string | null = "http://localhost") {
   return new Request("http://localhost/api/account/profile", { method: "PATCH", headers: {
@@ -24,6 +25,17 @@ describe("dashboard profile updates", () => {
   it("rejects unauthenticated or revoked sessions without a database write", async () => {
     mocks.identity.mockResolvedValue(null);
     expect((await PATCH(request({ name: "Name" }))).status).toBe(401);
+    expect(mocks.doc).not.toHaveBeenCalled();
+  });
+  it("does not turn a temporary session verification failure into a logout or a profile write", async () => {
+    mocks.identity.mockRejectedValueOnce(new SessionVerificationUnavailable());
+    expect((await PATCH(request({ name: "Name" }))).status).toBe(503);
+    expect(mocks.doc).not.toHaveBeenCalled();
+  });
+  it("rejects a draft sent by a tab opened under the previous login", async () => {
+    const stale = request({ name: "Old account name" });
+    stale.headers.set("x-workspace-uid", "previous-user");
+    expect((await PATCH(stale)).status).toBe(409);
     expect(mocks.doc).not.toHaveBeenCalled();
   });
   it("writes only the name and timestamp on the account from the verified identity", async () => {

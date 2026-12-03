@@ -72,3 +72,45 @@ it("offers a way to resume when the browser blocks autoplay", async () => {
   act(() => player.dispatchEvent(new Event("ended")));
   expect(narration.gate).toBeNull();
 });
+
+it("skips an unavailable clip and releases navigation after a terminal media failure", async () => {
+  play.mockRejectedValueOnce(new DOMException("Codec not supported", "NotSupportedError"));
+  await act(async () => narration.playScene(["rafael-sits-pt", "rafael-intro"], true));
+  expect(narration.gate).not.toBe("resume");
+  act(() => vi.advanceTimersByTime(1200));
+  expect(play).toHaveBeenCalledTimes(2);
+  expect(narration.playing).toBe("rafael-intro");
+  act(() => player.dispatchEvent(new Event("error")));
+  expect(narration.gate).toBeNull();
+  expect(narration.playing).toBeNull();
+});
+
+it("stops a silent stall and advances through the remaining narration without unlocking early", () => {
+  play.mockImplementationOnce(() => new Promise(() => {}));
+  act(() => narration.playScene(["rafael-sits-pt", "rafael-intro"], true));
+  act(() => player.dispatchEvent(new Event("stalled")));
+  act(() => vi.advanceTimersByTime(7_999));
+  expect(play).toHaveBeenCalledTimes(1);
+  expect(narration.gate).toBe("playing");
+  act(() => vi.advanceTimersByTime(1_201));
+  expect(play).toHaveBeenCalledTimes(2);
+  expect(narration.playing).toBe("rafael-intro");
+  expect(narration.gate).toBe("playing");
+  act(() => vi.advanceTimersByTime(8_000));
+  expect(narration.gate).toBeNull();
+});
+
+it("extends the watchdog while audio advances and suspends it on deliberate pause", () => {
+  act(() => narration.playScene(["rafael-sits-pt"], true));
+  act(() => vi.advanceTimersByTime(7_000));
+  player.currentTime = 2;
+  act(() => player.dispatchEvent(new Event("timeupdate")));
+  act(() => vi.advanceTimersByTime(7_999));
+  expect(narration.gate).toBe("playing");
+  act(() => narration.pause());
+  act(() => vi.advanceTimersByTime(60_000));
+  expect(narration.gate).toBe("resume");
+  act(() => narration.resume());
+  act(() => player.dispatchEvent(new Event("ended")));
+  expect(narration.gate).toBeNull();
+});

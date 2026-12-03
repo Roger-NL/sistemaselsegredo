@@ -5,7 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StudentWorkspace } from "@/contracts/workspace";
 import type { LiveClassAvailability, LiveClassBooking } from "@/contracts/live-class";
 const mocks = vi.hoisted(() => ({ flush: vi.fn(), refresh: vi.fn(), getSnapshot: vi.fn() }));
+const reading = vi.hoisted(() => ({ flush: vi.fn(), hasPending: vi.fn() }));
 vi.mock("@/features/dashboard/workspace-store", () => ({ studentWorkspace: mocks }));
+vi.mock("@/features/first-day/first-day-account-store", () => ({
+  flushFirstDayReading: reading.flush,
+  hasPendingFirstDayReading: reading.hasPending,
+}));
 import { StudentLiveClass } from "@/features/live-class/StudentLiveClass";
 const workspace = { account: { id: "qa-student", status: "active" }, learning: { studyCompleted: 0, studyTotal: 49, lessonSnapshot: null } } as StudentWorkspace;
 const availability: LiveClassAvailability = { userId: "qa-student", eligible: true, completed: 36, total: 36, month: "2026-11", timezone: "Europe/Lisbon", booking: null, slots: [
@@ -21,6 +26,8 @@ beforeEach(() => {
   vi.clearAllMocks(); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div"); document.body.appendChild(container); root = createRoot(container);
   fetchMock = vi.fn().mockResolvedValue(response(availability)); vi.stubGlobal("fetch", fetchMock);
+  reading.flush.mockReset().mockResolvedValue(undefined);
+  reading.hasPending.mockReset().mockReturnValue(false);
   mocks.flush.mockResolvedValue(undefined); mocks.refresh.mockResolvedValue(undefined); mocks.getSnapshot.mockReturnValue({ workspace });
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   HTMLDialogElement.prototype.close = function () { this.open = false; };
@@ -76,6 +83,36 @@ describe("agenda — controles do aluno", () => {
     fetchMock.mockResolvedValue(response({ ...availability, userId: "outra-conta" }));
     await mount();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("conta conectada mudou");
+    expect(find("Agendar minha aula").disabled).toBe(true);
+  });
+  it("consulta e solicita pelo servidor quando o progresso local está em conflito", async () => {
+    reading.hasPending.mockReturnValue(true);
+    reading.flush.mockRejectedValue(new Error("Abra o First Day para escolher qual percurso deseja usar."));
+    await mount();
+    await click(find("Agendar minha aula"));
+    await click(find("10:00"));
+    fetchMock.mockResolvedValueOnce(response({ booking }));
+    await click(find("Solicitar este horário"));
+    expect(fetchMock).toHaveBeenCalledWith("/api/student/live-class", expect.objectContaining({ method: "POST" }));
+    expect(reading.flush).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Aguardando confirmação");
+  });
+  it("sincroniza uma conclusão local pendente e consulta a elegibilidade novamente", async () => {
+    reading.hasPending.mockReturnValue(true);
+    fetchMock.mockResolvedValueOnce(response({ ...availability, eligible: false, completed: 35, slots: [] }));
+    await mount();
+    expect(reading.flush).toHaveBeenCalledWith(workspace.account.id);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(find("Agendar minha aula").disabled).toBe(false);
+  });
+  it("mantém o bloqueio do servidor quando a conclusão ainda está em conflito", async () => {
+    reading.hasPending.mockReturnValue(true);
+    reading.flush.mockRejectedValue(new Error("Abra o First Day para escolher qual percurso deseja usar."));
+    fetchMock.mockResolvedValue(response({ ...availability, eligible: false, completed: 35, slots: [] }));
+    await mount();
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(reading.flush).toHaveBeenCalledWith(workspace.account.id);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Abra o First Day");
     expect(find("Agendar minha aula").disabled).toBe(true);
   });
 });

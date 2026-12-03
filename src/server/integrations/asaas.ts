@@ -258,6 +258,13 @@ export async function getPayment(paymentId: string): Promise<AsaasPayment> {
   return asaasFetch<AsaasPayment>(`/payments/${paymentId}`);
 }
 
+export async function findPaymentByReference(externalReference: string): Promise<AsaasPayment | null> {
+  const query = new URLSearchParams({ externalReference, limit: "2" });
+  const { data } = await asaasFetch<AsaasListResponse<AsaasPayment>>(`/payments?${query}`);
+  const matches = data.filter(payment => payment.externalReference === externalReference);
+  return matches.length === 1 ? matches[0] : null;
+}
+
 export async function getPixQrCode(paymentId: string): Promise<{
   encodedImage: string;
   payload: string;

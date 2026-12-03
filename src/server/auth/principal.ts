@@ -3,13 +3,15 @@ import "server-only";
 import { cookies } from "next/headers";
 import { getAdminAuth, getAdminDb } from "@/server/firebase";
 import { AUTH_SESSION_COOKIE_NAME } from "@/server/auth/session-cookie";
+import { isRejectedFirebaseCredential, SessionVerificationUnavailable } from "@/server/auth/session-verification";
 import { accountStatus } from "@/server/workspace/validation";
 import type { AccountStatus } from "@/contracts/workspace";
+import { resolveSubscriptionAccess, type SubscriptionAccess } from "@/server/access/service";
 
 const USERS_COLLECTION = "users";
 
 export type RequestPrincipalRole = "admin" | "student";
-export type RequestPrincipalSubscriptionStatus = "free" | "premium" | "expired";
+export type RequestPrincipalSubscriptionStatus = SubscriptionAccess;
 export type RequestPrincipalSource = "bearer_token" | "session_cookie";
 
 export interface RequestPrincipal {
@@ -24,14 +26,6 @@ export interface RequestPrincipal {
 export interface RequestPrincipalOptions {
   allowBearer?: boolean;
   allowSessionCookie?: boolean;
-}
-
-function normalizeSubscriptionStatus(value: unknown): RequestPrincipalSubscriptionStatus {
-  if (value === "premium" || value === "expired") {
-    return value;
-  }
-
-  return "free";
 }
 
 function normalizeRole(adminClaim: unknown): RequestPrincipalRole {
@@ -62,7 +56,8 @@ function parseCookieHeader(cookieHeader: string | null, name: string) {
 
   for (const entry of cookiesMap) {
     if (entry.startsWith(targetPrefix)) {
-      return decodeURIComponent(entry.slice(targetPrefix.length));
+      try { return decodeURIComponent(entry.slice(targetPrefix.length)); }
+      catch { return null; }
     }
   }
 
@@ -83,16 +78,17 @@ async function resolveProfile(
   email: string | null,
   adminClaim: unknown,
   source: RequestPrincipalSource
-): Promise<RequestPrincipal> {
+): Promise<RequestPrincipal | null> {
   const snapshot = await getAdminDb().collection(USERS_COLLECTION).doc(uid).get();
   const data = snapshot.exists ? snapshot.data() : null;
   const status = snapshot.exists ? accountStatus(data?.accountStatus) : "pending";
-  if (status === "suspended" || status === "rejected") throw new Error("ACCOUNT_INACTIVE");
+  if (status === "suspended" || status === "rejected") return null;
   // Claims cached in a valid cookie must not retain manager access after demotion.
   let currentAdminClaim = adminClaim;
   if (adminClaim === true) {
     const currentIdentity = await getAdminAuth().getUser(uid);
-    currentAdminClaim = !currentIdentity.disabled && currentIdentity.customClaims?.admin === true;
+    if (currentIdentity.disabled) return null;
+    currentAdminClaim = currentIdentity.customClaims?.admin === true;
   }
 
   return {
@@ -100,7 +96,7 @@ async function resolveProfile(
     // Only verified Firebase identity claims may grant administrative access.
     email,
     role: normalizeRole(currentAdminClaim),
-    subscriptionStatus: normalizeSubscriptionStatus(data?.subscriptionStatus),
+    subscriptionStatus: resolveSubscriptionAccess(data),
     source,
     accountStatus: status,
   };
@@ -134,6 +130,7 @@ export async function getRequestPrincipal(
     allowBearer = true,
     allowSessionCookie = true,
   } = options;
+  let unavailable = false;
 
   if (req && allowBearer) {
     try {
@@ -141,8 +138,8 @@ export async function getRequestPrincipal(
       if (bearerPrincipal) {
         return bearerPrincipal;
       }
-    } catch {
-      // Fall through to the server session path during the dual-stack rollout.
+    } catch (error) {
+      unavailable = !isRejectedFirebaseCredential(error);
     }
   }
 
@@ -152,10 +149,11 @@ export async function getRequestPrincipal(
       if (sessionPrincipal) {
         return sessionPrincipal;
       }
-    } catch {
-      // Invalid or expired sessions are unauthenticated.
+    } catch (error) {
+      unavailable ||= !isRejectedFirebaseCredential(error);
     }
   }
 
+  if (unavailable) throw new SessionVerificationUnavailable();
   return null;
 }
