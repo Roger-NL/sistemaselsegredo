@@ -825,7 +825,7 @@ it("lets the learner advance immediately after turning back to a page already re
   expect(forward().dataset.fdNextAudio).toBe("playing");
 });
 
-it.each(["playing", "resume"] as const)("lets the owner toggle the speech countdown (%s) without bypassing the exercise", async audioGate => {
+it.each(["playing", "resume"] as const)("lets the owner toggle the speech countdown (%s) and activity lock together", async audioGate => {
   stubLoadedPageImages();
   vi.stubGlobal("Audio", class { pause() {} play() { return Promise.resolve(); } });
   vi.stubGlobal("scrollTo", vi.fn());
@@ -844,10 +844,15 @@ it.each(["playing", "resume"] as const)("lets the owner toggle the speech countd
   act(() => mode().click());
   expect(mode().getAttribute("aria-pressed")).toBe("true");
   expect(forward().querySelector(".fd1-next-audio-film")).toBeNull();
-  expect(forward().disabled).toBe(true);
-  expect(forward().querySelector("#fd1-challenge-next-hint")?.textContent).toBe("Complete o balão");
+  expect(forward().disabled).toBe(false);
+  expect(forward().getAttribute("aria-label")).toBe("Pular atividade");
+  expect(forward().querySelector("#fd1-challenge-next-hint")).toBeNull();
   act(() => mode().click());
   expect(forward().dataset.fdNextAudio).toBe(audioGate);
+  gate = null;
+  await act(async () => root.render(createElement(FirstDay, { canUseDevMode: true })));
+  expect(forward().disabled).toBe(true);
+  expect(forward().querySelector("#fd1-challenge-next-hint")?.textContent).toBe("Complete o balão");
   act(() => mode().click());
   await act(async () => menu.querySelector<HTMLButtonElement>('[aria-label="Fechar menu"]')!.click());
 
@@ -862,21 +867,22 @@ it.each(["playing", "resume"] as const)("lets the owner toggle the speech countd
   expect(forward().dataset.fdNextAudio).toBeUndefined();
 });
 
-describe("First Day developer challenge navigation", () => {
+describe("First Day developer navigation", () => {
   const forward = () => container.querySelector<HTMLButtonElement>(".fd1-nav > [data-lesson-button]")!;
 
   async function openPercurso() {
     await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Abrir percurso da aula"]')!.click());
   }
 
-  async function startDevMode(pageId: string) {
-    const saved = encodeFirstDayProgress({ ...initialFirstDayProgress, sound: false, tutorialSeen: true, position: pages.findIndex(page => page.id === pageId) + 1 });
+  async function startDevMode(pageId?: string) {
+    const position = pages.findIndex(page => page.id === pageId) + 1;
+    const saved = encodeFirstDayProgress({ ...initialFirstDayProgress, sound: false, tutorialSeen: position > 0, position });
     localStorage.setItem(storage, saved);
     await act(async () => root.render(createElement(FirstDay, { canUseDevMode: true })));
     const menu = container.querySelector<HTMLDialogElement>("dialog.fd-menu")!;
     menu.showModal = () => { menu.open = true; };
     menu.close = () => { menu.open = false; };
-    expect(forward().disabled).toBe(true);
+    if (pageId) expect(forward().disabled).toBe(true);
     await openPercurso();
     act(() => menu.querySelector<HTMLButtonElement>('[aria-label="Modo dev"]')!.click());
     await act(async () => menu.querySelector<HTMLButtonElement>('[aria-label="Fechar menu"]')!.click());
@@ -887,6 +893,43 @@ describe("First Day developer challenge navigation", () => {
     stubLoadedPageImages();
     vi.stubGlobal("scrollTo", vi.fn());
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("prefers-reduced-motion"), addEventListener() {}, removeEventListener() {} }));
+  });
+
+  it.each([["ask-to-sit", 2], ["the-comic-1", 9]] as const)("skips the unfinished balloon in %s without saving answers", async (pageId, nextFolio) => {
+    const { saved } = await startDevMode(pageId);
+    expect(forward().getAttribute("aria-label")).toBe("Pular atividade");
+    expect(forward().disabled).toBe(false);
+    expect(forward().querySelector(".fd1-challenge-next-film")).toBeNull();
+    await act(async () => forward().click());
+    expectFolio(nextFolio);
+    expect(localStorage.getItem(storage)).toBe(saved);
+  });
+
+  it("advances to the next scene within the sequel without solving either balloon", async () => {
+    const { saved } = await startDevMode("meet-leo-v2-greetings");
+    expect(container.textContent).toContain("Cumprimente o Léo.");
+    expect(forward().getAttribute("aria-label")).toBe("Pular atividade");
+    await act(async () => forward().click());
+    expect(container.textContent).toContain("Monte a resposta do Léo.");
+    expect(forward().disabled).toBe(false);
+    await act(async () => forward().click());
+    expectFolio(15);
+    expect(localStorage.getItem(storage)).toBe(saved);
+  });
+
+  it("skips the lookup and assembly in the prologue without marking it complete", async () => {
+    const { saved } = await startDevMode();
+    await act(async () => container.querySelector<HTMLButtonElement>(".fd-cover-nav button[data-lesson-button]")!.click());
+    for (const step of ["intro", "drag", "language", "arrival"]) {
+      expect(container.querySelector(".fd-tutorial")?.getAttribute("data-step")).toBe(step);
+      const next = container.querySelector<HTMLButtonElement>(".fd-tutorial-footer button")!;
+      expect(next.disabled).toBe(false);
+      if (step === "intro" || step === "drag") expect(next.textContent?.trim()).toBe("Pular atividade");
+      await act(async () => next.click());
+    }
+    expectFolio(1);
+    expect(forward().disabled).toBe(false);
+    expect(localStorage.getItem(storage)).toBe(saved);
   });
 
   it("skips a challenge and opens the next part as a preview", async () => {

@@ -111,7 +111,7 @@ export function FirstDayRouteMenu({ dialogRef, activeId, onSelect, onLeave, onRe
     {open && devMode && <button type="button" className="fd-route-dev" aria-pressed={devMode.enabled}
       aria-label="Modo dev" aria-describedby="fd-route-dev-description" onClick={devMode.toggle}>
       <CodeXml size={19} aria-hidden="true"/>
-      <span><strong>Modo dev</strong><small id="fd-route-dev-description">Avançar sem esperar o áudio e pular desafios</small></span>
+      <span><strong>Modo dev</strong><small id="fd-route-dev-description">Avançar sem esperar o áudio ou completar atividades</small></span>
       <span aria-hidden="true" className="fd-route-dev-state">{devMode.enabled ? "Ligado" : "Desligado"}</span>
     </button>}
     {open && <RouteEntries activeId={activeId} onSelect={onSelect}/>}

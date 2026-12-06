@@ -445,6 +445,7 @@ export function FirstDay({ accountReading, canUseDevMode = false }: { accountRea
   const nextTutorialStep = prologueOrder[tutorialIndex + 1];
   const practicePieces = panel?.pieces ?? [];
   const practiced = practiceCount === practicePieces.length;
+  const skippingTutorial = devModeEnabled && !practiced;
   const practiceMeaning = tutorial === "drag" && lookedUp === "there!" ? "Em “Hi there!”, o cumprimento inteiro quer dizer “Oi!”." : meaningOf(lookedUp);
   const tutorialAudio = tutorial ? dubTutorial[tutorial] ?? (panel?.audio ? [panel.audio] : []) : [];
   const replayLabel = tutorial === "language" || tutorial === "arrival" ? "Ouvir esta página" : "Ouvir instrução";
@@ -542,13 +543,14 @@ export function FirstDay({ accountReading, canUseDevMode = false }: { accountRea
     : sequel ? Boolean(visibleSequelExercise)
     : page?.part === 1 && page.kind === "Desafio" ? attempts[page.id]?.result !== "correct"
     : comic?.kind === "Desafio" && !comicSolved;
-  const skippingChallenge = devModeEnabled && activeChallenge && forwardLocked;
+  const skippingActivity = devModeEnabled && forwardLocked;
   const nextChallengeStep = sequel?.kind === "Desafio" ? sequelSteps[sequelCount + 1] : undefined;
   const hasNextChallengeRound = comic?.kind === "Desafio" && comic.rounds.length > 1 && (comicAttempt?.round ?? 0) === 0;
-  const blocksForward = forwardLocked && !skippingChallenge;
+  const blocksForward = forwardLocked && !devModeEnabled;
   const finalChallenge = sequel?.kind === "Desafio" && position === pages.length && !hasNextFrame;
   const nextPart = pages[position]?.part !== page?.part ? pages[position]?.part : undefined;
-  const forwardLabel = skippingChallenge ? (nextChallengeStep || hasNextChallengeRound ? "Pular pergunta" : "Pular desafio")
+  const skipLabel = !challengePage ? "Pular atividade" : nextChallengeStep || hasNextChallengeRound ? "Pular pergunta" : "Pular desafio";
+  const forwardLabel = skippingActivity ? skipLabel
     : hasNextFrame ? "Próxima" : finalChallenge ? "Concluir aula" : nextPart ? `Ir para a Parte ${nextPart}`
     : challengePage && !cleanReading ? "Continuar a história" : position < pages.length ? "Próxima" : "Voltar à capa";
   const playingCover = narrator.playing === "cover";
@@ -794,12 +796,14 @@ export function FirstDay({ accountReading, canUseDevMode = false }: { accountRea
   }
 
   function advancePage() {
-    if (skippingChallenge) {
+    if (skippingActivity) {
       // Skips belong to the same in-memory preview as the Percurso shortcuts.
       if (nextChallengeStep) {
         visitRoute({ kind: "page", position, count: sequelCount + 1, frame: nextChallengeStep.panelIndex ?? 0 }, reading);
       } else if (hasNextChallengeRound) {
         visitRoute({ kind: "page", position, round: 1 }, reading);
+      } else if (hasNextFrame) {
+        visitRoute({ kind: "page", position, count: sequelCount + 1, frame: sequelFrame + 1 }, reading);
       } else if (position === pages.length) {
         visitRoute({ kind: "ending", position }, reading);
       } else {
@@ -885,6 +889,17 @@ export function FirstDay({ accountReading, canUseDevMode = false }: { accountRea
     const original = prologue[step].audio;
     const clips = dubTutorial[step] ?? (original ? [original] : []);
     if (sound) playScene(clips);
+  }
+
+  function advanceTutorial() {
+    if (skippingTutorial) {
+      visitRoute(nextTutorialStep ? { kind: "tutorial", position: 0, tutorialStep: nextTutorialStep }
+        : { kind: "page", position: 1 }, reading);
+    } else if (nextTutorialStep) {
+      showTutorial(nextTutorialStep);
+    } else {
+      turnTo(1);
+    }
   }
 
   function renderMoment() {
@@ -1062,8 +1077,8 @@ export function FirstDay({ accountReading, canUseDevMode = false }: { accountRea
         {tutorial === "arrival" && <p><DubbedText track="dub-prologue-finish" text="Na história, você monta as falas do Rafael."/></p>}
       </div>
       <nav className="fd-tutorial-footer" aria-label="Passos do tutorial">
-        <FirstDayForwardButton speech={speechNavigation} disabled={!practiced} onClick={() => nextTutorialStep ? showTutorial(nextTutorialStep) : turnTo(1)}>
-          {nextTutorialStep ? "Próximo passo" : "Começar a história"} <ArrowRight size={18}/>
+        <FirstDayForwardButton speech={speechNavigation} disabled={!practiced && !devModeEnabled} onClick={advanceTutorial}>
+          {skippingTutorial ? "Pular atividade" : nextTutorialStep ? "Próximo passo" : "Começar a história"} <ArrowRight size={18}/>
         </FirstDayForwardButton>
       </nav>
     </section></LessonDragProvider> : chapterOpening ? <ChapterOpening
@@ -1162,7 +1177,7 @@ export function FirstDay({ accountReading, canUseDevMode = false }: { accountRea
           onClick={advancePage}>
           {activeChallenge ? <span className="fd1-challenge-next-copy">{forwardLabel}</span> : forwardLabel}
           <ArrowRight size={19} aria-hidden="true" />
-          {!speechNavigation.gate && (blocksForward || !skippingChallenge && activeChallenge && unlockingChallenge) &&
+          {!speechNavigation.gate && (blocksForward || !skippingActivity && activeChallenge && unlockingChallenge) &&
             <span className="fd1-challenge-next-film" data-fd-unlocking={!blocksForward || undefined}
               onAnimationEnd={event => {
                 if (event.target === event.currentTarget) setUnlockingChallenge(false);
