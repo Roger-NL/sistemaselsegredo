@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FirstDay } from "@/features/first-day/FirstDay";
 import { createReadAlong } from "@/features/first-day/ReadAlongText";
 import { dubbedRecordings } from "@/features/first-day/first-day-dub-word-times";
@@ -860,6 +860,70 @@ it.each(["playing", "resume"] as const)("lets the owner toggle the speech countd
   await act(async () => forward().click());
   expectFolio(2);
   expect(forward().dataset.fdNextAudio).toBeUndefined();
+});
+
+describe("First Day developer challenge navigation", () => {
+  const forward = () => container.querySelector<HTMLButtonElement>(".fd1-nav > [data-lesson-button]")!;
+
+  async function openPercurso() {
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Abrir percurso da aula"]')!.click());
+  }
+
+  async function startDevMode(pageId: string) {
+    const saved = encodeFirstDayProgress({ ...initialFirstDayProgress, sound: false, tutorialSeen: true, position: pages.findIndex(page => page.id === pageId) + 1 });
+    localStorage.setItem(storage, saved);
+    await act(async () => root.render(createElement(FirstDay, { canUseDevMode: true })));
+    const menu = container.querySelector<HTMLDialogElement>("dialog.fd-menu")!;
+    menu.showModal = () => { menu.open = true; };
+    menu.close = () => { menu.open = false; };
+    expect(forward().disabled).toBe(true);
+    await openPercurso();
+    act(() => menu.querySelector<HTMLButtonElement>('[aria-label="Modo dev"]')!.click());
+    await act(async () => menu.querySelector<HTMLButtonElement>('[aria-label="Fechar menu"]')!.click());
+    return { menu, saved };
+  }
+
+  beforeEach(() => {
+    stubLoadedPageImages();
+    vi.stubGlobal("scrollTo", vi.fn());
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("prefers-reduced-motion"), addEventListener() {}, removeEventListener() {} }));
+  });
+
+  it("skips a challenge and opens the next part as a preview", async () => {
+    const { menu, saved } = await startDevMode("close-the-door");
+    expect(forward().getAttribute("aria-label")).toBe("Pular desafio");
+    expect(forward().disabled).toBe(false);
+    expect(forward().querySelector(".fd1-challenge-next-film")).toBeNull();
+    await act(async () => forward().click());
+    expect(container.querySelector("#fd-chapter-title")?.textContent).toBe("O desenho no gibi");
+    expect(localStorage.getItem(storage)).toBe(saved);
+
+    await openPercurso();
+    const resume = [...menu.querySelectorAll("button")].find(button => button.textContent === "Retomar minha leitura")!;
+    await act(async () => resume.click());
+    expectFolio(7);
+    expect(localStorage.getItem(storage)).toBe(saved);
+  });
+
+  it("lets the owner preview the second comic round without answering the first", async () => {
+    const { saved } = await startDevMode("the-comic-5");
+    expect(forward().getAttribute("aria-label")).toBe("Pular pergunta");
+    await act(async () => forward().click());
+    expect(container.textContent).toContain("O que a Ana responde?");
+    expect(forward().getAttribute("aria-label")).toBe("Pular desafio");
+    expect(localStorage.getItem(storage)).toBe(saved);
+  });
+
+  it("advances through all five court questions without saving answers or completion", async () => {
+    const { saved } = await startDevMode("see-you-tomorrow-v2-challenge");
+    for (let folio = 32; folio <= 36; folio++) {
+      expectFolio(folio);
+      expect(forward().disabled).toBe(false);
+      await act(async () => forward().click());
+    }
+    expect(container.querySelector("#fd-chapter-title")?.textContent).toBe("Aula concluída!");
+    expect(localStorage.getItem(storage)).toBe(saved);
+  });
 });
 
 it.each([false, true])("replays the assembled introduction and skips the speech gate after course completion (%s)", async demoCompleted => {

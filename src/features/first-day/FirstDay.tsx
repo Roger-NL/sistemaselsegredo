@@ -436,6 +436,7 @@ export function FirstDay({ accountReading, canUseDevMode = false }: { accountRea
   const portraitReading = useSyncExternalStore(subscribeToCleanReadingMedia, readCleanReadingMedia, () => false);
   const menu = useRef<HTMLDialogElement>(null);
   const [devMode, setDevMode] = useState(false);
+  const devModeEnabled = canUseDevMode && devMode;
   const [tutorial, setTutorial] = useState<PrologueStep | null>(null);
   const [lookedUp, setLookedUp] = useState("");
   const [practiceCount, setPracticeCount] = useState(0);
@@ -467,7 +468,7 @@ export function FirstDay({ accountReading, canUseDevMode = false }: { accountRea
   } };
   const waitForPageSpeech = shouldWaitForSpeech(reading, tutorial || chapterOpening || lessonFinished ? undefined : page?.id);
   const speechNavigation = {
-    gate: sound && waitForPageSpeech && !(canUseDevMode && devMode) ? speech.gate : null,
+    gate: sound && waitForPageSpeech && !devModeEnabled ? speech.gate : null,
     resume: speech.resume,
     readProgress: speech.readProgress,
   };
@@ -541,9 +542,14 @@ export function FirstDay({ accountReading, canUseDevMode = false }: { accountRea
     : sequel ? Boolean(visibleSequelExercise)
     : page?.part === 1 && page.kind === "Desafio" ? attempts[page.id]?.result !== "correct"
     : comic?.kind === "Desafio" && !comicSolved;
+  const skippingChallenge = devModeEnabled && activeChallenge && forwardLocked;
+  const nextChallengeStep = sequel?.kind === "Desafio" ? sequelSteps[sequelCount + 1] : undefined;
+  const hasNextChallengeRound = comic?.kind === "Desafio" && comic.rounds.length > 1 && (comicAttempt?.round ?? 0) === 0;
+  const blocksForward = forwardLocked && !skippingChallenge;
   const finalChallenge = sequel?.kind === "Desafio" && position === pages.length && !hasNextFrame;
   const nextPart = pages[position]?.part !== page?.part ? pages[position]?.part : undefined;
-  const forwardLabel = hasNextFrame ? "Próxima" : finalChallenge ? "Concluir aula" : nextPart ? `Ir para a Parte ${nextPart}`
+  const forwardLabel = skippingChallenge ? (nextChallengeStep || hasNextChallengeRound ? "Pular pergunta" : "Pular desafio")
+    : hasNextFrame ? "Próxima" : finalChallenge ? "Concluir aula" : nextPart ? `Ir para a Parte ${nextPart}`
     : challengePage && !cleanReading ? "Continuar a história" : position < pages.length ? "Próxima" : "Voltar à capa";
   const playingCover = narrator.playing === "cover";
   const activeRouteId = activeFirstDayRouteId({
@@ -610,7 +616,7 @@ export function FirstDay({ accountReading, canUseDevMode = false }: { accountRea
   }
 
   function animateChallengeUnlock() {
-    if (activeChallenge && forwardLocked && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (activeChallenge && blocksForward && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       setUnlockingChallenge(true);
     }
   }
@@ -743,10 +749,10 @@ export function FirstDay({ accountReading, canUseDevMode = false }: { accountRea
     continueAfterArtwork(next === position && !chapterOpening ? null : loading, request, () => go(next, opening));
   }
 
-  function visitRoute(target: FirstDayRouteState) {
+  function visitRoute(target: FirstDayRouteState, source = savedProgress.getSnapshot()) {
     const request = ++navigationRequest.current.id;
     const destination = pages[target.position - 1];
-    const trial = createFirstDayRoutePreview(savedProgress.getSnapshot(), target);
+    const trial = createFirstDayRoutePreview(source, target);
     const state = trial.getSnapshot();
     const current = destination && state.counts[destination.id];
     const frame = target.kind === "page" ? target.frame : undefined;
@@ -785,6 +791,29 @@ export function FirstDay({ accountReading, canUseDevMode = false }: { accountRea
     const loading = target.kind === "page"
       ? imageCache.prepare(target.position, artFrame, destination?.kind === "Desafio" ? current : undefined) : null;
     continueAfterArtwork(loading, request, enter);
+  }
+
+  function advancePage() {
+    if (skippingChallenge) {
+      // Skips belong to the same in-memory preview as the Percurso shortcuts.
+      if (nextChallengeStep) {
+        visitRoute({ kind: "page", position, count: sequelCount + 1, frame: nextChallengeStep.panelIndex ?? 0 }, reading);
+      } else if (hasNextChallengeRound) {
+        visitRoute({ kind: "page", position, round: 1 }, reading);
+      } else if (position === pages.length) {
+        visitRoute({ kind: "ending", position }, reading);
+      } else {
+        const next = position + 1;
+        const chapter = chapterOpeningAt(next);
+        visitRoute(chapter ? { kind: "opening", position: next, chapter } : { kind: "page", position: next }, reading);
+      }
+    } else if (hasNextFrame) {
+      turnSequelFrame(sequelFrame + 1);
+    } else if (finalChallenge) {
+      go(position, undefined, true);
+    } else {
+      turnTo(position < pages.length ? position + 1 : 0);
+    }
   }
 
   function resumeReading() {
@@ -1127,21 +1156,20 @@ export function FirstDay({ accountReading, canUseDevMode = false }: { accountRea
       <div key={page.id} className="fd-workspace">{renderMoment()}</div>
       <nav className={edition ? "fd1-nav" : "fd-nav"} aria-label="Navegação da página">
         <button type="button" className="lo-secondary" onClick={turnBack}><ArrowLeft size={19} aria-hidden="true" /> Anterior</button>
-        <FirstDayForwardButton speech={speechNavigation} disabled={forwardLocked} className={activeChallenge ? "fd1-challenge-next" : undefined}
+        <FirstDayForwardButton speech={speechNavigation} disabled={blocksForward} className={activeChallenge ? "fd1-challenge-next" : undefined}
           aria-label={forwardLabel}
-          aria-describedby={forwardLocked ? "fd1-challenge-next-hint" : undefined}
-          onClick={() => hasNextFrame ? turnSequelFrame(sequelFrame + 1)
-          : finalChallenge ? go(position, undefined, true) : turnTo(position < pages.length ? position + 1 : 0)}>
+          aria-describedby={blocksForward ? "fd1-challenge-next-hint" : undefined}
+          onClick={advancePage}>
           {activeChallenge ? <span className="fd1-challenge-next-copy">{forwardLabel}</span> : forwardLabel}
           <ArrowRight size={19} aria-hidden="true" />
-          {!speechNavigation.gate && (forwardLocked || activeChallenge && unlockingChallenge) &&
-            <span className="fd1-challenge-next-film" data-fd-unlocking={!forwardLocked || undefined}
+          {!speechNavigation.gate && (blocksForward || !skippingChallenge && activeChallenge && unlockingChallenge) &&
+            <span className="fd1-challenge-next-film" data-fd-unlocking={!blocksForward || undefined}
               onAnimationEnd={event => {
                 if (event.target === event.currentTarget) setUnlockingChallenge(false);
               }}>
-              {forwardLocked ? <Lock strokeWidth={2.8} aria-hidden="true" />
+              {blocksForward ? <Lock strokeWidth={2.8} aria-hidden="true" />
                 : <LockOpen className="fd1-challenge-next-unlock" strokeWidth={2.8} aria-hidden="true" />}
-              <small id="fd1-challenge-next-hint" aria-hidden={!forwardLocked}>
+              <small id="fd1-challenge-next-hint" aria-hidden={!blocksForward}>
                 {activeChallenge ? "Acerte o desafio" : "Complete o balão"}
               </small>
             </span>
