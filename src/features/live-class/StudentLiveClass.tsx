@@ -37,8 +37,19 @@ export function StudentLiveClass({ workspace, disabled, onCloseDashboard }: {
   const data = receivedData?.userId === uid ? receivedData : null;
   const load = useCallback(async () => {
     const ticket = ++sequence.current;
-    async function readAvailability(): Promise<LiveClassAvailability> {
+    async function readAvailability(): Promise<LiveClassAvailability | null> {
       const response = await fetch(`/api/student/live-class${month ? `?month=${month}` : ""}`, { cache: "no-store" });
+      // The GET validates the requested month against the server's calendar window.
+      // Clearing it restarts the request using the server's current month.
+      if (month && response.status === 400) {
+        if (ticket === sequence.current) {
+          setMonth("");
+          setData(null);
+          setDay("");
+          setSelected("");
+        }
+        return null;
+      }
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Não foi possível carregar sua aula.");
       if (result.userId !== uid) throw new Error("A conta conectada mudou. Atualize o painel.");
@@ -47,7 +58,7 @@ export function StudentLiveClass({ workspace, disabled, onCloseDashboard }: {
 
     try {
       let result = await readAvailability();
-      if (ticket !== sequence.current) return;
+      if (!result || ticket !== sequence.current) return;
       let syncError = "";
       if (!result.eligible && (!result.booking || result.booking.status === "cancelled") && hasPendingFirstDayReading(uid)) {
         try { await flushFirstDayReading(uid); }
@@ -57,7 +68,7 @@ export function StudentLiveClass({ workspace, disabled, onCloseDashboard }: {
         if (ticket !== sequence.current) return;
         if (!syncError) result = await readAvailability();
       }
-      if (ticket === sequence.current) { setData(result); setError(syncError); }
+      if (result && ticket === sequence.current) { setData(result); setError(syncError); }
     } catch (cause) {
       if (ticket === sequence.current) {
         setData(null);

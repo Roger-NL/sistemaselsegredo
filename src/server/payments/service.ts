@@ -331,7 +331,7 @@ function getAttemptResponse(
 
 function shouldClearPendingPayment(status: string) {
   return [
-    "OVERDUE",
+    "DELETED",
     "REFUNDED",
     "REFUND_REQUESTED",
     "CHARGEBACK_REQUESTED",
@@ -765,6 +765,7 @@ async function reconcilePayment(
   const intentRef = db.collection(CHECKOUT_INTENTS_COLLECTION).doc(getCheckoutIntentId(observed.userId, observed.plan));
   const parsedEventAt = Date.parse(options.webhook?.dateCreated || "");
   const eventAt = Number.isFinite(parsedEventAt) ? parsedEventAt : undefined;
+  const status = payment.deleted === true || options.webhook?.event === "PAYMENT_DELETED" ? "DELETED" : payment.status;
 
   return db.runTransaction(async (transaction) => {
     const [attemptSnapshot, userSnapshot, intentSnapshot] = await Promise.all([
@@ -783,19 +784,24 @@ async function reconcilePayment(
       throw new Error("CHECKOUT_IN_PROGRESS");
     }
 
-    const paid = isPaymentPaid(payment.status);
-    const clearing = shouldClearPendingPayment(payment.status);
-    const lookupStartedBeforeStatusChanged = !options.webhook && payment.status !== "REFUNDED" &&
+    const paid = isPaymentPaid(status);
+    const clearing = shouldClearPendingPayment(status);
+    const lookupStartedBeforeStatusChanged = !options.webhook && status !== "REFUNDED" &&
       (current.status !== observed.status || current.lastWebhookAt !== observed.lastWebhookAt);
-    if (lookupStartedBeforeStatusChanged ||
-        !paymentStatusCanAdvance(current, payment.status, Boolean(options.webhook), eventAt)) {
+    const confirmedRestored = options.webhook
+      ? options.webhook.event === "PAYMENT_RESTORED" || (paid && eventAt !== undefined &&
+        current.lastWebhookAt !== undefined && eventAt > current.lastWebhookAt)
+      : payment.deleted === false || paid;
+    const staleDeletedCharge = current.status === "DELETED" && status !== "DELETED" && status !== "REFUNDED" && !confirmedRestored;
+    if (lookupStartedBeforeStatusChanged || staleDeletedCharge ||
+        !paymentStatusCanAdvance(current, status, Boolean(options.webhook), eventAt)) {
       return { attempt: current, ignored: true };
     }
 
     const updatedAt = nowIso();
     const attempt: PaymentAttemptRecord = {
       ...current,
-      status: payment.status,
+      status,
       dueDate: payment.dueDate,
       invoiceUrl: payment.invoiceUrl || current.invoiceUrl,
       paidAt: paid ? current.paidAt || updatedAt : current.paidAt,
@@ -807,6 +813,9 @@ async function reconcilePayment(
     const matchesDisplay = pending.matchesPending || userData.paymentId === payment.id;
     const entitlementId = userData.premiumPaymentId ||
       (userData.purchasedPlan === "lifetime" ? userData.paymentId : undefined);
+    const reopeningIntent = !clearing && intent?.status === "cleared" && intent.paymentId === payment.id &&
+      intent.userId === current.userId && intent.plan === current.plan &&
+      (current.status === "OVERDUE" || current.status === "DELETED");
     const patch: Record<string, unknown> = {};
 
     if (paid || clearing) {
@@ -814,7 +823,7 @@ async function reconcilePayment(
     }
     if (paid) {
       if (!pending.hasOtherPending) {
-        Object.assign(patch, { paymentId: payment.id, paymentMethod: attempt.paymentMethod, paymentStatus: payment.status });
+        Object.assign(patch, { paymentId: payment.id, paymentMethod: attempt.paymentMethod, paymentStatus: status });
       }
       if (attempt.plan === "lifetime") {
         Object.assign(patch, {
@@ -835,8 +844,8 @@ async function reconcilePayment(
       if (matchesDisplay && !pending.hasOtherPending) {
         Object.assign(patch, { paymentStatus: null, paymentMethod: null });
       }
-      if (attempt.plan === "lifetime" && shouldRevokePaymentEntitlement(payment.status) && userSnapshot.exists) {
-        Object.assign(patch, { lastReversedPaymentId: payment.id, lastReversedPaymentStatus: payment.status });
+      if (attempt.plan === "lifetime" && shouldRevokePaymentEntitlement(status) && userSnapshot.exists) {
+        Object.assign(patch, { lastReversedPaymentId: payment.id, lastReversedPaymentStatus: status });
         if (!entitlementId || entitlementId === payment.id) {
           const alternatives = await transaction.get(attempts.where("userId", "==", observed.userId));
           const alternative = alternatives.docs
@@ -859,7 +868,7 @@ async function reconcilePayment(
           }
         }
       }
-    } else if (!pending.hasOtherPending && (checkout || matchesDisplay || (!userData.paymentId && !intent?.paymentId))) {
+    } else if (!pending.hasOtherPending && (checkout || reopeningIntent || matchesDisplay || (!userData.paymentId && !intent?.paymentId))) {
       Object.assign(patch, buildUserPendingPaymentUpdate(attempt));
     }
 
@@ -867,7 +876,7 @@ async function reconcilePayment(
     if (Object.keys(patch).length) {
       transaction.set(userRef, { ...patch, updatedAt }, { merge: true });
     }
-    if (checkout || ((paid || clearing) && intent?.status !== "preparing" && intent?.status !== "creating" &&
+    if (checkout || reopeningIntent || ((paid || clearing) && intent?.status !== "preparing" && intent?.status !== "creating" &&
         (!intent?.paymentId || intent.paymentId === payment.id))) {
       transaction.set(intentRef, {
         userId: attempt.userId,
@@ -889,13 +898,19 @@ async function reconcilePayment(
 async function recoverActiveCheckout(userId: string, plan: CheckoutPlan) {
   const intentSnapshot = await getAdminDb().collection(CHECKOUT_INTENTS_COLLECTION).doc(getCheckoutIntentId(userId, plan)).get();
   const intent = intentSnapshot.data() as CheckoutIntent | undefined;
-  if (!recoverableCheckout(intent) || intent.userId !== userId || intent.plan !== plan) return null;
+  if (!intent || intent.userId !== userId || intent.plan !== plan) return null;
+  const cleared = intent.status === "cleared";
+  if (!cleared && !recoverableCheckout(intent)) return null;
 
   if (intent.paymentId) {
     const saved = await getPaymentAttempt(intent.paymentId);
     const attempt = saved.data() as PaymentAttemptRecord | undefined;
-    if (attempt?.userId === userId && attempt.plan === plan) return reconcilePayment(attempt, await getPayment(attempt.id));
+    // Older checkouts cleared overdue charges even though they could still be paid.
+    if (attempt?.userId === userId && attempt.plan === plan && (!cleared || attempt.status === "OVERDUE")) {
+      return reconcilePayment(attempt, await getPayment(attempt.id));
+    }
   }
+  if (cleared) return null;
 
   const submission = intent.submission;
   const reference = submission?.installmentCount === 1 ? submission.externalReference : null;

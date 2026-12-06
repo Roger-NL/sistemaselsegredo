@@ -1,5 +1,5 @@
 import { workspaceApi } from "@/server/workspace/http";
-import { getNotificationSettings, processOperationalNotifications, updateNotificationSettings } from "@/server/notifications/service";
+import { getNotificationSettings, listNotificationsNeedingAttention, processOperationalNotifications, updateNotificationSettings } from "@/server/notifications/service";
 import { assertOnlyKeys, readJsonObject, RequestPayloadError } from "@/server/http/request";
 import { consumeRateLimit } from "@/server/http/rate-limit";
 
@@ -9,7 +9,12 @@ export const preferredRegion = "iad1";
 export const maxDuration = 60;
 
 export async function GET(request: Request) {
-  return workspaceApi(request, { admin: true }, getNotificationSettings);
+  return workspaceApi(request, { admin: true }, () => {
+    const { searchParams } = new URL(request.url);
+    return searchParams.get("view") === "attention"
+      ? listNotificationsNeedingAttention(searchParams.get("after"))
+      : getNotificationSettings();
+  });
 }
 
 export async function PATCH(request: Request) {

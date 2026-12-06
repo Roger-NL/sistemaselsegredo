@@ -115,4 +115,46 @@ describe("agenda — controles do aluno", () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("Abra o First Day");
     expect(find("Agendar minha aula").disabled).toBe(true);
   });
+  it.each([false, true])("volta ao mês atual quando o mês selecionado vence (precisa repetir: %s)", async failFirstRefresh => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    try {
+      vi.setSystemTime(new Date("2026-11-30T12:00:00Z"));
+      const rollover = new Date("2026-12-01T00:00:00Z");
+      let failedRefresh = false;
+      fetchMock.mockImplementation(async (path: string) => {
+        const current = new Date() < rollover ? "2026-11" : "2026-12";
+        const requested = new URL(path, "https://example.test").searchParams.get("month");
+        if (requested && requested < current) return Response.json({ error: "Escolha um mês entre o atual e os próximos dois meses." }, { status: 400 });
+        if (failFirstRefresh && !failedRefresh && !requested && current === "2026-12") {
+          failedRefresh = true;
+          return Response.json({ error: "Agenda temporariamente indisponível." }, { status: 503 });
+        }
+        return Response.json({ ...availability, month: requested ?? current, slots: [] });
+      });
+      await act(async () => root.render(createElement(StudentLiveClass, { workspace, disabled: false, onCloseDashboard: vi.fn() })));
+      await click(container.querySelector<HTMLButtonElement>('[aria-label="Próximo mês"]')!);
+      await click(container.querySelector<HTMLButtonElement>('[aria-label="Mês anterior"]')!);
+      expect(fetchMock.mock.lastCall?.[0]).toBe("/api/student/live-class?month=2026-11");
+
+      vi.setSystemTime(new Date("2026-12-01T00:01:00Z"));
+      await act(async () => window.dispatchEvent(new Event("focus")));
+      expect(fetchMock.mock.calls.slice(-2).map(([path]) => path)).toEqual([
+        "/api/student/live-class?month=2026-11", "/api/student/live-class",
+      ]);
+      if (failFirstRefresh) {
+        expect(container.querySelector('dialog [role="alert"]')?.textContent).toContain("Agenda temporariamente indisponível");
+        await click(find("Tentar novamente"));
+        expect(fetchMock.mock.lastCall?.[0]).toBe("/api/student/live-class");
+      }
+      const dialog = container.querySelector("dialog")!;
+      expect(dialog.open).toBe(true);
+      expect(dialog.querySelector(".live-class-month strong")?.textContent).toContain("dezembro de 2026");
+      expect(dialog.querySelector<HTMLButtonElement>('[aria-label="Próximo mês"]')?.disabled).toBe(false);
+      expect(dialog.querySelector('[role="alert"]')).toBeNull();
+    } finally {
+      visibility.mockRestore();
+      vi.useRealTimers();
+    }
+  });
 });

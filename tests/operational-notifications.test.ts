@@ -11,13 +11,27 @@ const memory = vi.hoisted(() => {
   let sequence = 0, transactions = Promise.resolve();
   const snapshot = (path: string) => ({ id: path.split("/").at(-1)!, exists: docs.has(path), data: () => docs.get(path) });
   const ref = (path: string) => ({ path, id: path.split("/").at(-1)!, get: async () => snapshot(path), set: async (data: Data) => { docs.set(path, structuredClone(data)); }, collection: (name: string) => collection(`${path}/${name}`) });
-  function collection(path: string, filters: [string, string, unknown][] = [], sort?: [string, string], limit?: number) {
+  function collection(path: string, filters: [string, string, unknown][] = [], sort?: [string, string], limit?: number, after?: string) {
+    const documentId = (key: string) => key.slice(path.length + 1);
     const matching = () => {
       let entries = [...docs.entries()].filter(([key, data]) => key.startsWith(`${path}/`) && !key.slice(path.length + 1).includes("/") && filters.every(([field, op, value]) => op === "in" ? (value as unknown[]).includes(data[field]) : op === "<=" ? String(data[field]) <= String(value) : data[field] === value));
-      if (sort) entries = entries.sort((a, b) => String(a[1][sort[0]]).localeCompare(String(b[1][sort[0]])) * (sort[1] === "desc" ? -1 : 1));
+      if (after) entries = entries.filter(([key]) => documentId(key) > after);
+      if (sort) {
+        const [field, direction] = sort;
+        const value = ([key, data]: [string, Data]) => field === "__name__" ? documentId(key) : String(data[field]);
+        entries.sort((a, b) => value(a).localeCompare(value(b)) * (direction === "desc" ? -1 : 1));
+      }
       return limit ? entries.slice(0, limit) : entries;
     };
-    return { doc: (id?: string) => ref(`${path}/${id || `generated-${++sequence}`}`), where: (field: string, op: string, value: unknown) => collection(path, [...filters, [field, op, value]], sort, limit), orderBy: (key: string, direction = "asc") => collection(path, filters, [key, direction], limit), limit: (n: number) => collection(path, filters, sort, n), get: async () => ({ docs: matching().map(([key]) => snapshot(key)) }), count: () => ({ get: async () => ({ data: () => ({ count: matching().length }) }) }) };
+    return {
+      doc: (id?: string) => ref(`${path}/${id || `generated-${++sequence}`}`),
+      where: (field: string, op: string, value: unknown) => collection(path, [...filters, [field, op, value]], sort, limit, after),
+      orderBy: (key: string | object, direction = "asc") => collection(path, filters, [typeof key === "string" ? key : "__name__", direction], limit, after),
+      startAfter: (id: string) => collection(path, filters, sort, limit, id),
+      limit: (n: number) => collection(path, filters, sort, n, after),
+      get: async () => ({ docs: matching().map(([key]) => snapshot(key)) }),
+      count: () => ({ get: async () => ({ data: () => ({ count: matching().length }) }) }),
+    };
   }
   function writer() {
     let writing = false;
@@ -41,7 +55,7 @@ vi.mock("@/server/notifications/background", () => ({ scheduleOperationalNotific
 import { recordVerifiedLogin } from "@/server/auth/service";
 import { createConversation, saveLearning } from "@/server/workspace/service";
 import { operationalNotificationId } from "@/server/notifications/outbox";
-import { getNotificationSettings, processOperationalNotifications, updateNotificationSettings } from "@/server/notifications/service";
+import { getNotificationSettings, listNotificationsNeedingAttention, processOperationalNotifications, updateNotificationSettings } from "@/server/notifications/service";
 import { GET as cron } from "@/app/api/cron/notifications/route";
 import { GET as retryCron } from "@/app/api/cron/notifications/retry/route";
 import vercelConfig from "../vercel.json";
@@ -115,6 +129,32 @@ describe("safe delivery and manager configuration", () => {
     expect(memory.docs.get("settings/operational_notifications")).toMatchObject({ updatedBy: "manager", recipientEmail: "raugerac@gmail.com" });
     expect(JSON.stringify(settings)).not.toContain("private-test-key"); expect(JSON.stringify(settings)).not.toContain("private-cron");
     await expect(updateNotificationSettings({ recipientEmail: "recipient@example.com\r\nBcc:x@y.com", enabled: true }, "manager")).rejects.toThrow();
+  });
+  it("pages through older notices to review even when the regular history only shows newer sends", async () => {
+    const event = { kind: "new_signup", userName: "Student", userEmail: "private@example.com", attempts: 1 };
+    const older = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
+    for (let i = 0; i < 22; i++) {
+      const id = `review-${String(i).padStart(2, "0")}`;
+      memory.docs.set(`operational_notifications/${id}`, { ...event, createdAt: older, status: i % 2 ? "failed" : "needs_review" });
+    }
+    for (let i = 0; i < 20; i++) memory.docs.set(`operational_notifications/sent-${i}`, { ...event, status: "sent", createdAt: now.toISOString() });
+
+    const settings = await getNotificationSettings();
+    expect(settings.attentionCount).toBe(22);
+    expect(settings.recent).toHaveLength(20);
+    expect(settings.recent.every(item => item.status === "sent")).toBe(true);
+
+    const first = await listNotificationsNeedingAttention(null);
+    expect(first.items).toHaveLength(20);
+    expect(first.nextCursor).toBe("review-19");
+    expect(new Set(first.items.map(item => item.status))).toEqual(new Set(["failed", "needs_review"]));
+    expect(JSON.stringify(first)).not.toContain(event.userEmail);
+    memory.docs.delete("operational_notifications/review-19");
+    const second = await listNotificationsNeedingAttention(first.nextCursor);
+    expect(second.items.map(item => item.id)).toEqual(["review-20", "review-21"]);
+    expect(second.nextCursor).toBeNull();
+    await expect(listNotificationsNeedingAttention("unrelated/path")).rejects.toMatchObject({ status: 400 });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
   it("keeps events durably pending until the provider is configured, or while the manager pauses mail", async () => {
     await newSignup(); vi.stubEnv("RESEND_API_KEY", "");

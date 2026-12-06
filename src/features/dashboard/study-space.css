@@ -205,7 +205,7 @@ html body .dashboard .study-agenda {
 .dashboard .study-conversations .student-messages p {font-size:17px;line-height:1.38;margin-top:4px}
 .dashboard .study-conversations .student-sent {color:#ffde9e}
 
-@media (max-width:767px) {
+@media (max-width: 767px), (pointer: coarse) and (max-height: 500px) {
   .study-space {margin:21px 20px 0;padding-top:16px;border-color:#554450}
   .dashboard .study-space h2 {margin-bottom:10px;font-size:22px;letter-spacing:-.55px}
   .study-space-links {gap:9px;border:0;border-radius:0;background:none}
@@ -218,6 +218,8 @@ html body .dashboard .study-agenda {
   .dashboard .study-space-copy p,.study-space-action {display:none}
   .study-space-status {margin-top:2px;font-weight:500;font-size:12.5px;line-height:1.14}
   .study-space-chevron {display:block;margin-left:auto;flex:none;color:#d3bfbf}
+}
+@media (max-width:767px) {
   html body .dashboard-arc dialog.study-agenda[open].live-class-dialog {
     --agenda-padding:20px;
     inset:auto auto calc(100% - var(--visible-top,0px) - var(--visible-height,100dvh)) var(--visible-left,0px);

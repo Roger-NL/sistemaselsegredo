@@ -6,7 +6,7 @@ import { BrowserText } from "@/components/i18n/BrowserText";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { BellRing, Check, CircleAlert, LoaderCircle, Mail, RefreshCw } from "lucide-react";
-import type { NotificationSettings as Settings, OperationalNotificationKind, OperationalNotificationStatus } from "@/contracts/notifications";
+import type { NotificationAttentionPage, NotificationSettings as Settings, OperationalNotificationKind, OperationalNotificationStatus, OperationalNotificationSummary } from "@/contracts/notifications";
 import "./notifications.css";
 
 const eventLabels: Record<OperationalNotificationKind, string> = {
@@ -18,13 +18,74 @@ const statusLabels: Record<OperationalNotificationStatus, string> = {
 };
 const date = (value: string) => new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date(value));
 
+function NotificationRows({ items }: { items: OperationalNotificationSummary[] }) {
+  return <ol>{items.map(item => <li key={item.id}>
+    <div><strong><BrowserText>{eventLabels[item.kind]}</BrowserText></strong><span>{item.studentName || <BrowserText>{"Aluno"}</BrowserText>} <BrowserText>· </BrowserText><BrowserText>{date(item.createdAt)}</BrowserText></span>
+      {item.errorCode && <small><BrowserText>{item.status === "needs_review" ? "Confira no serviço de e-mail antes de fazer outro envio." : "O serviço não confirmou o envio. Consulte a configuração do e-mail."}</BrowserText></small>}
+    </div>
+    <span className="admin-status" data-status={item.status}><BrowserText>{statusLabels[item.status]}</BrowserText></span>
+  </li>)}</ol>;
+}
+
+function AttentionHistory() {
+  const [page, setPage] = useState<NotificationAttentionPage | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const request = useRef<AbortController | null>(null);
+
+  const load = useCallback(async (cursor: string | null) => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setLoading(true);
+    setError("");
+    const params = new URLSearchParams({ view: "attention" });
+    if (cursor) params.set("after", cursor);
+    try {
+      const response = await fetch(`/api/admin/notifications?${params}`, { cache: "no-store", signal: controller.signal });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || "Não foi possível carregar os avisos para conferir.");
+      if (controller.signal.aborted) return;
+      const next = result as NotificationAttentionPage;
+      setPage(previous => ({
+        items: cursor && previous ? [...previous.items, ...next.items] : next.items,
+        nextCursor: next.nextCursor,
+      }));
+    } catch (cause) {
+      if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Não foi possível carregar os avisos para conferir.");
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load(null);
+    return () => request.current?.abort();
+  }, [load]);
+
+  const displayed = page?.items.length ?? 0;
+  return <div aria-busy={loading}>
+    {page && <p className="admin-notification-note" role="status"><BrowserText>{displayed === 0 ? "Nenhum aviso para conferir." : displayed === 1 ? "1 aviso exibido." : `${displayed} avisos exibidos.`}</BrowserText></p>}
+    {page && displayed > 0 && <NotificationRows items={page.items} />}
+    {loading && <p className="admin-notification-note" role="status">Carregando os avisos…</p>}
+    {error && <p className="admin-notification-note" role="alert"><BrowserText>{error}</BrowserText></p>}
+    {(error || page?.nextCursor) && <button className="admin-button admin-notification-more" type="button" disabled={loading} onClick={() => void load(page?.nextCursor ?? null)}><BrowserText>{error ? "Tentar novamente" : "Carregar mais"}</BrowserText></button>}
+  </div>;
+}
+
 export function NotificationSettings({ accountId }: { accountId: string }) {
+  return <NotificationSettingsForm key={accountId} accountId={accountId} />;
+}
+
+function NotificationSettingsForm({ accountId }: { accountId: string }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [email, setEmail] = useState("");
   const [enabled, setEnabled] = useState(true);
   const [busy, setBusy] = useState<"load" | "save" | "process" | null>("load");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [historyView, setHistoryView] = useState<"recent" | "attention">("recent");
+  const [historyVersion, setHistoryVersion] = useState(0);
   const epoch = useRef(0);
 
   const load = useCallback(async () => {
@@ -34,12 +95,12 @@ export function NotificationSettings({ accountId }: { accountId: string }) {
       const response = await fetch("/api/admin/notifications", { cache: "no-store" });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Não foi possível carregar os avisos.");
-      if (ticket === epoch.current) { setSettings(result); setEmail(result.recipientEmail); setEnabled(result.enabled); }
+      if (ticket === epoch.current) { setSettings(result); setEmail(result.recipientEmail); setEnabled(result.enabled); setHistoryVersion(version => version + 1); }
     } catch (cause) { if (ticket === epoch.current) setError(cause instanceof Error ? cause.message : "Não foi possível carregar os avisos."); }
     finally { if (ticket === epoch.current) setBusy(null); }
   }, []);
 
-  useEffect(() => { void load(); const reference = epoch; return () => { reference.current++; }; }, [load, accountId]);
+  useEffect(() => { void load(); const reference = epoch; return () => { reference.current++; }; }, [load]);
 
   async function change(action: "save" | "process", event?: FormEvent) {
     event?.preventDefault();
@@ -56,8 +117,8 @@ export function NotificationSettings({ accountId }: { accountId: string }) {
       if (!response.ok) throw new Error(result.error || "Não foi possível atualizar os avisos.");
       if (ticket !== epoch.current) return;
       const next: Settings = action === "save" ? result : result.settings;
-      setSettings(next); setEmail(next.recipientEmail); setEnabled(next.enabled);
-      setNotice(action === "save" ? "Preferências de avisos salvas." : result.delivery.sent ? `${result.delivery.sent} aviso(s) aceito(s) pelo serviço de e-mail.` : result.delivery.review ? "Há envios que precisam ser conferidos. Consulte o histórico abaixo." : "Fila conferida. Novas tentativas respeitam o intervalo de envio.");
+      setSettings(next); setEmail(next.recipientEmail); setEnabled(next.enabled); setHistoryVersion(version => version + 1);
+      setNotice(action === "save" ? "Preferências de avisos salvas." : result.delivery.sent ? `${result.delivery.sent} aviso(s) aceito(s) pelo serviço de e-mail.` : result.delivery.review ? "Há envios que precisam ser conferidos. Abra a lista Para conferir no histórico." : "Fila conferida. Novas tentativas respeitam o intervalo de envio.");
     } catch (cause) { if (ticket === epoch.current) setError(cause instanceof Error ? cause.message : "Não foi possível atualizar os avisos."); }
     finally { if (ticket === epoch.current) setBusy(null); }
   }
@@ -81,8 +142,14 @@ export function NotificationSettings({ accountId }: { accountId: string }) {
         {settings.configured && !settings.cronConfigured && <p className="admin-notification-note">Os eventos novos são enviados na hora. A recuperação automática da fila ainda precisa ser ativada; por enquanto, confira os pendentes abaixo.</p>}
       </section>
       <section className="admin-card admin-notification-events"><header className="admin-card-heading"><div><h2><BellRing size={21} aria-hidden="true" />O que chega no seu e-mail</h2><p>Um aviso para cada novo evento, com acesso aos detalhes na ADM.</p></div></header><ul>{Object.entries(eventLabels).map(([kind, label]) => <li key={kind}><Check size={16} aria-hidden="true" /><BrowserText>{label}</BrowserText></li>)}</ul><p>Conclusões são avisadas uma vez por aluno. Revisitar atividades não gera novos avisos de conclusão.</p></section>
-      <section className="admin-card admin-notification-history"><header className="admin-card-heading"><div><h2>Histórico de envios</h2><p><BrowserText>{settings.queuedCount}</BrowserText> <BrowserText>na fila · </BrowserText><BrowserText>{settings.attentionCount}</BrowserText> <BrowserText>para conferir. Últimos 20 eventos.</BrowserText></p></div><div className="admin-notification-actions"><button className="admin-button" type="button" disabled={Boolean(busy)} onClick={() => void load()}><RefreshCw size={15} aria-hidden="true" />Atualizar avisos</button><button className="admin-button" type="button" disabled={Boolean(busy) || !settings.configured || !settings.enabled || !settings.queuedCount} onClick={() => void change("process")}>{busy === "process" ? <BrowserText>{"Conferindo…"}</BrowserText> : <BrowserText>{"Processar pendentes"}</BrowserText>}</button></div></header>
-        {settings.recent.length ? <ol>{settings.recent.map(item => <li key={item.id}><div><strong><BrowserText>{eventLabels[item.kind]}</BrowserText></strong><span>{item.studentName || <BrowserText>{"Aluno"}</BrowserText>} <BrowserText>· </BrowserText><BrowserText>{date(item.createdAt)}</BrowserText></span>{item.errorCode && <small>{item.status === "needs_review" ? <BrowserText>{"Confira no serviço de e-mail antes de fazer outro envio."}</BrowserText> : <BrowserText>{"O serviço não confirmou o envio. Consulte a configuração do e-mail."}</BrowserText>}</small>}</div><span className="admin-status" data-status={item.status}><BrowserText>{statusLabels[item.status]}</BrowserText></span></li>)}</ol> : <div className="admin-empty"><Mail size={25} aria-hidden="true" /><h3>Os próximos passos chegam aqui.</h3><p>Eventos novos serão registrados automaticamente. O histórico anterior dos alunos será preservado.</p></div>}
+      <section className="admin-card admin-notification-history"><header className="admin-card-heading"><div><h2>Histórico de envios</h2><p><BrowserText>{settings.queuedCount}</BrowserText> <BrowserText>na fila</BrowserText></p></div><div className="admin-notification-actions"><button className="admin-button" type="button" disabled={Boolean(busy)} onClick={() => void load()}><RefreshCw size={15} aria-hidden="true" />Atualizar avisos</button><button className="admin-button" type="button" disabled={Boolean(busy) || !settings.configured || !settings.enabled || !settings.queuedCount} onClick={() => void change("process")}>{busy === "process" ? <BrowserText>{"Conferindo…"}</BrowserText> : <BrowserText>{"Processar pendentes"}</BrowserText>}</button></div></header>
+        <div className="admin-notification-actions admin-notification-filters" role="group" aria-label="Filtrar histórico de envios">
+          <button className="admin-button" type="button" aria-pressed={historyView === "recent"} onClick={() => setHistoryView("recent")}>Últimos 20 eventos</button>
+          <button className="admin-button" type="button" aria-pressed={historyView === "attention"} onClick={() => setHistoryView("attention")}><BrowserText>{`Para conferir (${settings.attentionCount})`}</BrowserText></button>
+        </div>
+        {historyView === "attention" ? <AttentionHistory key={historyVersion} />
+          : settings.recent.length ? <NotificationRows items={settings.recent} />
+          : <div className="admin-empty"><Mail size={25} aria-hidden="true" /><h3>Os próximos passos chegam aqui.</h3><p>Eventos novos serão registrados automaticamente. O histórico anterior dos alunos será preservado.</p></div>}
         <p className="admin-notification-note">A aceitação pelo serviço de e-mail não confirma a leitura nem a chegada à caixa de entrada.</p>
       </section>
     </>}

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { pages } from "@/features/first-day/content";
 import { chapterOpeningAt, createFirstDayProgressStore, resetFirstDayProgress } from "@/features/first-day/first-day-progress";
 import { getSequelSteps } from "@/features/first-day/sequel-content";
@@ -11,7 +11,10 @@ const exerciseProgress = {
   attempts: { "close-the-door": { placed: [0, 1, 2, 3, 4], result: "correct", translated: true } },
 };
 
-afterEach(() => localStorage.removeItem(storageKey));
+afterEach(() => {
+  vi.restoreAllMocks();
+  localStorage.removeItem(storageKey);
+});
 
 it("migrates a placed greeting into its individual words", () => {
   const page = pages.find(candidate => candidate.id === "meet-leo-v2-greetings");
@@ -112,6 +115,49 @@ it("remembers opening the prologue even before the first lesson page", () => {
 it("offers the prologue to an older cover-only save with just audio preferences", () => {
   localStorage.setItem(storageKey, JSON.stringify({ pageId: null, sound: false }));
   expect(createFirstDayProgressStore().getSnapshot()).toMatchObject({ sound: false, tutorialSeen: false });
+});
+
+it("keeps another guest tab's reading progress when changing the audio from a stale cover", () => {
+  const reading = createFirstDayProgressStore();
+  const cover = createFirstDayProgressStore();
+  expect(cover.getSnapshot().position).toBe(0);
+
+  const firstPageId = pages[0].id;
+  reading.update(progress => ({ ...progress, position: 1, tutorialSeen: true, counts: { [firstPageId]: 4 } }));
+  reading.update(progress => ({ ...progress, position: 2 }));
+  cover.update(progress => ({ ...progress, position: Math.max(0, progress.position), sound: false }));
+
+  const saved = createFirstDayProgressStore().getSnapshot();
+  expect(saved).toMatchObject({ position: 2, tutorialSeen: true, counts: { [firstPageId]: 4 }, sound: false });
+  expect(saved.readPages).toContain(firstPageId);
+});
+
+it("persists a deliberate backward turn and reset from a stale guest tab", () => {
+  const reading = savedReading(pages[1].id);
+  const reviewing = createFirstDayProgressStore();
+  expect(reviewing.getSnapshot().position).toBe(2);
+
+  reading.update(progress => ({ ...progress, position: 3 }));
+  reviewing.update(progress => ({ ...progress, position: 1 }));
+  expect(createFirstDayProgressStore().getSnapshot()).toMatchObject({ position: 1, ...exerciseProgress });
+
+  reading.update(progress => resetFirstDayProgress(progress, "all"));
+  reviewing.update(progress => ({ ...progress, sound: false }));
+  expect(createFirstDayProgressStore().getSnapshot()).toMatchObject({ position: 0, counts: {}, attempts: {}, sound: false });
+});
+
+it("retains in-memory progress through guest storage failures", () => {
+  const store = createFirstDayProgressStore();
+  const inaccessible = () => { throw new Error("Storage unavailable"); };
+  vi.spyOn(Storage.prototype, "getItem").mockImplementationOnce(inaccessible);
+  vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(inaccessible);
+
+  store.update(progress => ({ ...progress, position: 1, tutorialSeen: true }));
+  store.refresh();
+  expect(store.getSnapshot()).toMatchObject({ position: 1, tutorialSeen: true });
+
+  store.update(progress => ({ ...progress, position: 2 }));
+  expect(createFirstDayProgressStore().getSnapshot()).toMatchObject({ position: 2, tutorialSeen: true });
 });
 
 it("retains a partly filled location question and resets Part 2 independently", () => {

@@ -236,32 +236,43 @@ export function encodeFirstDayProgress(progress: FirstDayProgress): string {
   });
 }
 
-function readProgress(): FirstDayProgress {
-  try { return decodeFirstDayProgress(window.localStorage.getItem(firstDayGuestStorageKey)); }
-  catch { return initialFirstDayProgress; }
-}
-
 export function createFirstDayProgressStore() {
   let snapshot: FirstDayProgress | undefined;
+  let persistedSnapshot: string | null = null;
   const subscribers = new Set<() => void>();
-  const getSnapshot = () => snapshot ??= readProgress();
+
+  function readStorage() {
+    try {
+      const saved = window.localStorage.getItem(firstDayGuestStorageKey);
+      if (saved !== persistedSnapshot) {
+        persistedSnapshot = saved;
+        snapshot = decodeFirstDayProgress(saved);
+      }
+    } catch {
+      // Storage can be unavailable while the lesson is open.
+    }
+    return snapshot ??= initialFirstDayProgress;
+  }
 
   return {
-    getSnapshot,
+    getSnapshot: () => snapshot ?? readStorage(),
     getServerSnapshot: () => initialFirstDayProgress,
     subscribe(listener: () => void) {
       subscribers.add(listener);
       return () => { subscribers.delete(listener); };
     },
     refresh() {
-      snapshot = readProgress();
+      readStorage();
       subscribers.forEach(listener => listener());
     },
     update(updater: (previous: FirstDayProgress) => FirstDayProgress) {
-      const previous = getSnapshot();
+      // Another tab may have saved progress since this one last rendered.
+      const previous = readStorage();
       const next = snapshot = recordFirstDayPageTurn(previous, updater(previous));
       try {
-        window.localStorage.setItem(firstDayGuestStorageKey, encodeFirstDayProgress(next));
+        const saved = encodeFirstDayProgress(next);
+        window.localStorage.setItem(firstDayGuestStorageKey, saved);
+        persistedSnapshot = saved;
       } catch {
         // Keep the lesson usable if storage is disabled or full.
       }

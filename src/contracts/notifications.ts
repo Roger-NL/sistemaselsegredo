@@ -12,6 +12,11 @@ export type OperationalNotificationSummary = {
   errorCode: string | null;
 };
 
+export type NotificationAttentionPage = {
+  items: OperationalNotificationSummary[];
+  nextCursor: string | null;
+};
+
 export type NotificationSettings = {
   recipientEmail: string;
   enabled: boolean;

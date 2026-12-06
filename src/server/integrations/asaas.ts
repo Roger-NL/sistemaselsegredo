@@ -182,6 +182,7 @@ export interface AsaasPayment {
   netValue: number;
   billingType: "PIX" | "CREDIT_CARD";
   status: AsaasPaymentStatus | string;
+  deleted?: boolean;
   dueDate: string;
   invoiceUrl?: string;
   invoiceNumber?: string;

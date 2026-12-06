@@ -297,4 +297,48 @@ describe("persistent checkout creation", () => {
     expect(await createCheckout(input)).toMatchObject({ paymentId: pendingPix.id, hasPendingPayment: true, expired: true });
     expect(store.createPix).toHaveBeenCalledTimes(1);
   });
+
+  it("keeps an overdue PIX open for checkout and reconciles its eventual payment", async () => {
+    await createCheckout(input);
+    const overdue = { ...pendingPix, status: "OVERDUE" };
+    expect(await handleAsaasWebhook({ id: "pix-overdue", event: "PAYMENT_OVERDUE", payment: overdue }))
+      .toMatchObject({ reconciliationStatus: "pending" });
+
+    store.payment.mockResolvedValue(overdue);
+    expect(await createCheckout(input)).toMatchObject({ paymentId: pendingPix.id, hasPendingPayment: true, status: "OVERDUE" });
+    expect(store.createPix).toHaveBeenCalledTimes(1);
+
+    expect(await handleAsaasWebhook({ id: "pix-paid", event: "PAYMENT_RECEIVED", payment: { ...overdue, status: "RECEIVED" } }))
+      .toMatchObject({ grantedAccess: true });
+    expect(store.docs.get(intentKey)).toMatchObject({ status: "paid", paymentId: pendingPix.id });
+  });
+
+  it("recovers an overdue PIX previously cleared in local checkout state", async () => {
+    await createCheckout(input);
+    const userKey = `users/${input.userId}`;
+    const attemptKey = `payment_attempts/${pendingPix.id}`;
+    store.docs.set(userKey, { ...store.docs.get(userKey), pendingCheckoutPayment: null, pendingPixPayment: null, paymentStatus: null });
+    store.docs.set(attemptKey, { ...store.docs.get(attemptKey), status: "OVERDUE" });
+    store.docs.set(intentKey, { ...store.docs.get(intentKey), status: "cleared" });
+    store.payment.mockResolvedValue({ ...pendingPix, status: "OVERDUE" });
+
+    expect(await createCheckout(input)).toMatchObject({ paymentId: pendingPix.id, hasPendingPayment: true });
+    expect(store.docs.get(intentKey)).toMatchObject({ status: "pending" });
+    expect(store.createPix).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows a replacement after confirmed deletion and ignores stale pending webhooks", async () => {
+    await createCheckout(input);
+    expect(await handleAsaasWebhook({ id: "pix-removed", event: "PAYMENT_DELETED", payment: { ...pendingPix, deleted: true } }))
+      .toMatchObject({ reconciliationStatus: "cleared" });
+    expect(await handleAsaasWebhook({ id: "pix-created-late", event: "PAYMENT_CREATED", payment: pendingPix }))
+      .toMatchObject({ reconciliationStatus: "cleared" });
+    store.createPix.mockImplementationOnce(async (_customer, _value, _description, externalReference) => ({
+      ...pendingPix, id: "replacement-pix", externalReference,
+    }));
+
+    expect(await createCheckout(input)).toMatchObject({ paymentId: "replacement-pix", hasPendingPayment: true });
+    expect(store.createPix).toHaveBeenCalledTimes(2);
+    expect(store.docs.get(`payment_attempts/${pendingPix.id}`)).toMatchObject({ status: "DELETED" });
+  });
 });

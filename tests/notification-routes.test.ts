@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ principal: vi.fn(), get: vi.fn(), update: vi.fn(), process: vi.fn(), rate: vi.fn() }));
+const mocks = vi.hoisted(() => ({ principal: vi.fn(), get: vi.fn(), attention: vi.fn(), update: vi.fn(), process: vi.fn(), rate: vi.fn() }));
 vi.mock("@/server/auth/principal", () => ({ getRequestPrincipal: mocks.principal }));
-vi.mock("@/server/notifications/service", () => ({ getNotificationSettings: mocks.get, updateNotificationSettings: mocks.update, processOperationalNotifications: mocks.process }));
+vi.mock("@/server/notifications/service", () => ({ getNotificationSettings: mocks.get, listNotificationsNeedingAttention: mocks.attention, updateNotificationSettings: mocks.update, processOperationalNotifications: mocks.process }));
 vi.mock("@/server/http/rate-limit", async importOriginal => ({ ...await importOriginal<typeof import("@/server/http/rate-limit")>(), consumeRateLimit: mocks.rate }));
 import * as notifications from "@/app/api/admin/notifications/route";
 
@@ -25,6 +25,20 @@ describe("operational notification management boundaries", () => {
       expect((await notifications.GET(request("GET"))).status).toBe(principal ? 403 : 401);
     }
     expect(mocks.get).not.toHaveBeenCalled();
+  });
+  it("keeps paged delivery issues private and reading them never triggers delivery", async () => {
+    const pageRequest = new Request(`${origin}/api/admin/notifications?view=attention&after=review-19`);
+    mocks.principal.mockResolvedValueOnce({ uid: "student", role: "student", accountStatus: "active" });
+    expect((await notifications.GET(pageRequest)).status).toBe(403);
+    expect(mocks.attention).not.toHaveBeenCalled();
+
+    const page = { items: [{ id: "review-20" }], nextCursor: null };
+    mocks.attention.mockResolvedValueOnce(page);
+    const response = await notifications.GET(pageRequest);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(await response.json()).toEqual(page);
+    expect(mocks.attention).toHaveBeenCalledWith("review-19");
+    expect(mocks.process).not.toHaveBeenCalled();
   });
   it("refuses cross-origin writes or a stale manager identity before changing settings", async () => {
     expect((await notifications.PATCH(request("PATCH", {}, "https://foreign.test"))).status).toBe(403);

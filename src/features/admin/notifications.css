@@ -18,6 +18,8 @@
 .admin-notification-events li svg{flex:none;color:#5f7152}
 .admin-notification-events>p,.admin-notification-note{font-size:14px;line-height:1.5;color:var(--comic-reading-ink,#46554c);margin:14px 0 0}
 .admin-notification-actions{display:flex;flex-wrap:wrap;gap:8px}
+.admin-notification-filters,.admin-notification-more{margin-top:14px}
+.admin-notification-filters button[aria-pressed=true]{background:var(--admin-green,#503448);border-color:var(--admin-green,#503448);color:#fff7ec}
 .admin-notification-history .admin-card-heading{flex-wrap:wrap;gap:18px}
 .admin-notification-history ol{padding:0;margin:16px 0 0;list-style:none}
 .admin-notification-history li{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:14px 0;border-bottom:1px solid var(--admin-line,#e6e5e0);font-size:15px}

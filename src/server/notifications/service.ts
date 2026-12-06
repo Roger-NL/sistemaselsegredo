@@ -1,12 +1,15 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { FieldPath, type QueryDocumentSnapshot } from "firebase-admin/firestore";
 import { getAdminDb } from "@/server/firebase";
-import type { NotificationSettings, OperationalNotificationSummary } from "@/contracts/notifications";
+import type { NotificationAttentionPage, NotificationSettings, OperationalNotificationSummary } from "@/contracts/notifications";
 import { RequestPayloadError, assertOnlyKeys } from "@/server/http/request";
 import { operationalNotifications, type OutboxNotification } from "./outbox";
 import { NotificationDeliveryError, notificationProviderConfiguration, sendOperationalEmail, type NotificationEnvelope } from "./provider";
 
 const settingsRef = () => getAdminDb().collection("settings").doc("operational_notifications");
+const attentionNotifications = () => operationalNotifications().where("status", "in", ["failed", "needs_review"]);
+const historyPageSize = 20;
 const distantFuture = "9999-12-31T23:59:59.999Z";
 const retryWindowMs = 23 * 60 * 60 * 1000;
 const labels = {
@@ -26,18 +29,35 @@ async function readSettings() {
   };
 }
 
+function summarizeNotification(doc: QueryDocumentSnapshot): OperationalNotificationSummary {
+  const data = doc.data() as OutboxNotification;
+  return {
+    id: doc.id, kind: data.kind, status: data.status, studentName: data.userName, createdAt: data.createdAt,
+    sentAt: data.sentAt || null, attempts: data.attempts || 0, errorCode: data.errorCode || null,
+  };
+}
+
 export async function getNotificationSettings(): Promise<NotificationSettings> {
   const [settings, queued, attention, recent] = await Promise.all([
     readSettings(),
     operationalNotifications().where("status", "in", ["pending", "processing"]).count().get(),
-    operationalNotifications().where("status", "in", ["failed", "needs_review"]).count().get(),
-    operationalNotifications().orderBy("createdAt", "desc").limit(20).get(),
+    attentionNotifications().count().get(),
+    operationalNotifications().orderBy("createdAt", "desc").limit(historyPageSize).get(),
   ]);
-  const summaries: OperationalNotificationSummary[] = recent.docs.map(doc => {
-    const data = doc.data() as OutboxNotification;
-    return { id: doc.id, kind: data.kind, status: data.status, studentName: data.userName, createdAt: data.createdAt, sentAt: data.sentAt || null, attempts: data.attempts || 0, errorCode: data.errorCode || null };
-  });
-  return { ...settings, ...notificationProviderConfiguration(), cronConfigured: Boolean(process.env.CRON_SECRET?.trim()), queuedCount: queued.data().count, attentionCount: attention.data().count, recent: summaries };
+  return { ...settings, ...notificationProviderConfiguration(), cronConfigured: Boolean(process.env.CRON_SECRET?.trim()), queuedCount: queued.data().count, attentionCount: attention.data().count, recent: recent.docs.map(summarizeNotification) };
+}
+
+export async function listNotificationsNeedingAttention(after: string | null): Promise<NotificationAttentionPage> {
+  if (after !== null && (!after || after === "." || after === ".." || after.includes("/") || Buffer.byteLength(after) > 1_500)) {
+    throw new RequestPayloadError("Página de avisos inválida.");
+  }
+  // The status index already orders ties by document ID. A cursor also survives changes to the last item's status.
+  const query = attentionNotifications().orderBy(FieldPath.documentId());
+  const { docs } = await (after !== null ? query.startAfter(after) : query).limit(historyPageSize + 1).get();
+  return {
+    items: docs.slice(0, historyPageSize).map(summarizeNotification),
+    nextCursor: docs.length > historyPageSize ? docs[historyPageSize - 1].id : null,
+  };
 }
 
 export async function updateNotificationSettings(body: Record<string, unknown>, actorUid: string): Promise<NotificationSettings> {

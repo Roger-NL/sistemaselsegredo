@@ -110,6 +110,17 @@ describe("contato com professor — interações", () => {
     expect(container.querySelector('[name="subject"]')).toBeNull();
     expect(container.textContent).toContain("Assunto aberta");
   });
+  it("preserva o rascunho quando a conversa selecionada é aberta de novo", async () => {
+    await render();
+    await click("Assunto aberta");
+    await type("body", "Minha resposta ainda não enviada.");
+    await click("Assunto aberta");
+    const body = container.querySelector<HTMLTextAreaElement>('[name="body"]')!;
+    expect(body.value).toBe("Minha resposta ainda não enviada.");
+    await act(async () => window.dispatchEvent(new CustomEvent(OPEN_TEACHER_CONVERSATION_EVENT, { detail: "aberta" })));
+    expect(body.value).toBe("Minha resposta ainda não enviada.");
+    expect(mocks.sendMessage).not.toHaveBeenCalled();
+  });
   it("marca a resposta exibida como lida e consulta mensagens apenas na aba visível", async () => {
     vi.useFakeTimers();
     const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");

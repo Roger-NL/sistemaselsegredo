@@ -1,7 +1,7 @@
 "use client";
 
 import { BrowserText } from "@/components/i18n/BrowserText";
-import { useEffect, useRef, useState, type FormEvent, type Ref } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type Ref } from "react";
 import { Check, MessageCircle, Send } from "lucide-react";
 import type { TeacherConversation } from "@/contracts/workspace";
 import { studentWorkspace } from "./workspace-store";
@@ -36,20 +36,20 @@ export function TeacherContact({ conversations, disabled, accountId, dashboardVi
   useConversationPolling(Boolean(accountId && !disabled), studentWorkspace.refreshConversations);
   const messageList = useConversationRead(current, "manager", studentWorkspace.markConversationRead, disabled ? undefined : accountId);
 
+  const choose = useCallback((id: string | null) => {
+    if (sending || id === selected) return;
+    setSelected(id); setBody(""); setSubject(""); setError(""); setNotice("");
+  }, [selected, sending]);
+
   useEffect(() => {
     const reveal = (event: Event) => {
       const id = (event as CustomEvent<unknown>).detail;
-      if (sending || typeof id !== "string" || !conversations.some(item => item.id === id)) return;
-      setSelected(id); setBody(""); setSubject(""); setError(""); setNotice("");
+      if (typeof id === "string" && conversations.some(item => item.id === id)) choose(id);
     };
     window.addEventListener(OPEN_TEACHER_CONVERSATION_EVENT, reveal);
     return () => window.removeEventListener(OPEN_TEACHER_CONVERSATION_EVENT, reveal);
-  }, [conversations, sending]);
+  }, [choose, conversations]);
 
-  function choose(id: string | null) {
-    if (sending) return;
-    setSelected(id); setBody(""); setSubject(""); setError(""); setNotice("");
-  }
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (inFlight.current || disabled || closed || full || !body.trim() || (!current && !subject.trim())) return;
