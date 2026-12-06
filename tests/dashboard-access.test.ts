@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ cookie: undefined as string | undefined, verify: vi.fn(), get: vi.fn(), doc: vi.fn(), reading: vi.fn() }));
+const mocks = vi.hoisted(() => ({ cookie: undefined as string | undefined, verify: vi.fn(), getUser: vi.fn(), get: vi.fn(), doc: vi.fn(), reading: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => mocks.cookie ? { value: mocks.cookie } : undefined }) }));
 vi.mock("@/server/firebase", () => ({
-  getAdminAuth: () => ({ verifySessionCookie: mocks.verify }),
+  getAdminAuth: () => ({ verifySessionCookie: mocks.verify, getUser: mocks.getUser }),
   getAdminDb: () => ({ collection: () => ({ doc: mocks.doc }) }),
 }));
 vi.mock("@/server/first-day/reading", () => ({ getFirstDayAccountReading: mocks.reading }));
@@ -20,6 +20,36 @@ import { StudentAccountUnavailable } from "@/features/dashboard/StudentAccountUn
 beforeEach(() => {
   vi.clearAllMocks(); mocks.cookie = undefined;
   mocks.doc.mockReturnValue({ get: mocks.get });
+});
+
+describe("First Day developer mode", () => {
+  const owner = { uid: "FvhS6SDcIJfGiDteKjAlGzBJAQq1", email: "raugerac@gmail.com", emailVerified: true, disabled: false };
+
+  it("does not offer the mode to guests or other accounts with the same email claim", async () => {
+    expect((await FirstDayPage()).props.children.at(-1).props.canUseDevMode).toBe(false);
+    mocks.cookie = "verified-session";
+    mocks.verify.mockResolvedValueOnce({ uid: "other-user", email: owner.email, email_verified: true, admin: true });
+    mocks.reading.mockResolvedValueOnce({ uid: "other-user", revision: 3, snapshot: "saved" });
+    expect((await FirstDayPage()).props.children.at(-1).props.canUseDevMode).toBe(false);
+    expect(mocks.getUser).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [owner, true],
+    [{ ...owner, emailVerified: false }, false],
+    [{ ...owner, email: "changed@example.com" }, false],
+    [{ ...owner, disabled: true }, false],
+    [null, false],
+  ] as const)("checks the current owner identity before granting access", async (currentIdentity, allowed) => {
+    mocks.cookie = "verified-owner-session";
+    mocks.verify.mockResolvedValueOnce({ uid: owner.uid });
+    mocks.reading.mockResolvedValueOnce({ uid: owner.uid, revision: 3, snapshot: "saved" });
+    if (currentIdentity) mocks.getUser.mockResolvedValueOnce(currentIdentity);
+    else mocks.getUser.mockRejectedValueOnce(new Error("Auth unavailable"));
+
+    expect((await FirstDayPage()).props.children.at(-1).props.canUseDevMode).toBe(allowed);
+    expect(mocks.getUser).toHaveBeenCalledExactlyOnceWith(owner.uid);
+  });
 });
 
 describe("dashboard server access", () => {

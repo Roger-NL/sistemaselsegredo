@@ -21,7 +21,7 @@ vi.mock("@/features/first-day/useFirstDayNarration", () => ({
 let root: Root;
 let container: HTMLElement;
 let readAlong: ReturnType<typeof createReadAlong>;
-let gate: "playing" | null;
+let gate: "playing" | "resume" | null;
 const storage = "basedspeak:first-day:v1";
 const door = "close-the-door";
 
@@ -226,6 +226,7 @@ it("opens a route preview and advances to its second frame when artwork fails", 
   dialog.close = () => { dialog.open = false; };
 
   await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Abrir percurso da aula"]')!.click());
+  expect(dialog.querySelector('[aria-label="Modo dev"]')).toBeNull();
   // This route entry previews the first frame with its activity already solved.
   await act(async () => dialog.querySelector<HTMLButtonElement>('[data-route-entry="see-you-tomorrow-v2-meeting-2"]')!.click());
   expect(container.querySelector(".fd1-balloon .fd1-spoken-line")?.textContent).toBe("Tomorrow at lunch?");
@@ -822,6 +823,43 @@ it("lets the learner advance immediately after turning back to a page already re
   expectFolio(2);
   expect(forward().disabled).toBe(true);
   expect(forward().dataset.fdNextAudio).toBe("playing");
+});
+
+it.each(["playing", "resume"] as const)("lets the owner toggle the speech countdown (%s) without bypassing the exercise", async audioGate => {
+  stubLoadedPageImages();
+  vi.stubGlobal("Audio", class { pause() {} play() { return Promise.resolve(); } });
+  vi.stubGlobal("scrollTo", vi.fn());
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("prefers-reduced-motion"), addEventListener() {}, removeEventListener() {} }));
+  localStorage.setItem(storage, JSON.stringify({ pageId: "ask-to-sit", sound: true, counts: { "ask-to-sit": 4 }, readPages: [] }));
+  gate = audioGate;
+  await act(async () => root.render(createElement(FirstDay, { canUseDevMode: true })));
+  const menu = container.querySelector<HTMLDialogElement>("dialog.fd-menu")!;
+  menu.showModal = () => { menu.open = true; };
+  menu.close = () => { menu.open = false; };
+  const forward = () => container.querySelector<HTMLButtonElement>(".fd1-nav > [data-lesson-button]")!;
+  const mode = () => menu.querySelector<HTMLButtonElement>('[aria-label="Modo dev"]')!;
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Abrir percurso da aula"]')!.click());
+  expect(mode().getAttribute("aria-pressed")).toBe("false");
+  expect(forward().dataset.fdNextAudio).toBe(audioGate);
+  act(() => mode().click());
+  expect(mode().getAttribute("aria-pressed")).toBe("true");
+  expect(forward().querySelector(".fd1-next-audio-film")).toBeNull();
+  expect(forward().disabled).toBe(true);
+  expect(forward().querySelector("#fd1-challenge-next-hint")?.textContent).toBe("Complete o balão");
+  act(() => mode().click());
+  expect(forward().dataset.fdNextAudio).toBe(audioGate);
+  act(() => mode().click());
+  await act(async () => menu.querySelector<HTMLButtonElement>('[aria-label="Fechar menu"]')!.click());
+
+  const word = container.querySelector<HTMLButtonElement>('[data-lesson-drag-source="word-4"]')!;
+  const balloon = container.querySelector('[data-lesson-drop="first-day-bubble"]')!;
+  act(() => word.click());
+  act(() => balloon.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+  expect(playScene).toHaveBeenLastCalledWith(["learner-seat"], true, true, false);
+  expect(forward().disabled).toBe(false);
+  await act(async () => forward().click());
+  expectFolio(2);
+  expect(forward().dataset.fdNextAudio).toBeUndefined();
 });
 
 it.each([false, true])("replays the assembled introduction and skips the speech gate after course completion (%s)", async demoCompleted => {

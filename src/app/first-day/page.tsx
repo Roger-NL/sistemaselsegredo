@@ -1,7 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { getDashboardIdentity } from "@/server/dashboard/account";
 import { SessionVerificationUnavailable } from "@/server/auth/session-verification";
+import { getAdminAuth } from "@/server/firebase";
 import { getFirstDayAccountReading } from "@/server/first-day/reading";
+import { isTestOwner, isTestOwnerUid } from "@/server/superuser/policy";
 import { StudentAccountUnavailable } from "@/features/dashboard/StudentAccountUnavailable";
 import { FirstDay } from "@/features/first-day/FirstDay";
 import { coverSources, pages, partOnePortraitMedia, storyImage, usesCleanReading } from "@/features/first-day/content";
@@ -14,6 +16,12 @@ export const metadata: Metadata = {
   alternates: { canonical: "/first-day" },
 };
 
+async function allowsDevMode(uid: string) {
+  if (!isTestOwnerUid(uid)) return false;
+  try { return isTestOwner(await getAdminAuth().getUser(uid)); }
+  catch { return false; }
+}
+
 export default async function FirstDayPage() {
   let identity;
   try { identity = await getDashboardIdentity(); }
@@ -21,7 +29,9 @@ export default async function FirstDayPage() {
     if (error instanceof SessionVerificationUnavailable) return <StudentAccountUnavailable />;
     throw error;
   }
-  const accountReading = identity ? await getFirstDayAccountReading(identity.uid).catch(() => null) : undefined;
+  const [accountReading, canUseDevMode] = identity
+    ? await Promise.all([getFirstDayAccountReading(identity.uid).catch(() => null), allowsDevMode(identity.uid)])
+    : [undefined, false] as const;
   if (accountReading === null) return <StudentAccountUnavailable />;
   const openingScenes = pages.slice(0, 2).filter(usesCleanReading);
   const desktopMedia = `not all and ${partOnePortraitMedia}`;
@@ -32,6 +42,6 @@ export default async function FirstDayPage() {
       return <link key={image.src} rel="preload" as="image" href={image.src}
         media={portrait ? partOnePortraitMedia : desktopMedia} fetchPriority={index === 0 ? "high" : "low"} />;
     }))}
-    <FirstDay accountReading={accountReading} />
+    <FirstDay key={accountReading?.uid} accountReading={accountReading} canUseDevMode={canUseDevMode} />
   </>;
 }

@@ -416,7 +416,7 @@ function ChallengeMoment({ page, attempt, onAttempt, cue, voice, cleanReading }:
   </LessonDragProvider>;
 }
 
-export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountReading } = {}) {
+export function FirstDay({ accountReading, canUseDevMode = false }: { accountReading?: FirstDayAccountReading; canUseDevMode?: boolean }) {
   const router = useRouter();
   const savedProgress = useFirstDayStore(accountReading);
   const [preview, setPreview] = useState<ReturnType<typeof createFirstDayRoutePreview> | null>(null);
@@ -435,6 +435,7 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
   const page = pages[position - 1];
   const portraitReading = useSyncExternalStore(subscribeToCleanReadingMedia, readCleanReadingMedia, () => false);
   const menu = useRef<HTMLDialogElement>(null);
+  const [devMode, setDevMode] = useState(false);
   const [tutorial, setTutorial] = useState<PrologueStep | null>(null);
   const [lookedUp, setLookedUp] = useState("");
   const [practiceCount, setPracticeCount] = useState(0);
@@ -466,7 +467,7 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
   } };
   const waitForPageSpeech = shouldWaitForSpeech(reading, tutorial || chapterOpening || lessonFinished ? undefined : page?.id);
   const speechNavigation = {
-    gate: sound && waitForPageSpeech ? speech.gate : null,
+    gate: sound && waitForPageSpeech && !(canUseDevMode && devMode) ? speech.gate : null,
     resume: speech.resume,
     readProgress: speech.readProgress,
   };
@@ -960,7 +961,8 @@ export function FirstDay({ accountReading }: { accountReading?: FirstDayAccountR
       <button type="button" className="lo-icon" aria-label="Abrir percurso da aula" aria-haspopup="dialog" onClick={openMenu}><MoreHorizontal size={24} aria-hidden="true" /></button>
     </header>}
     <FirstDayRouteMenu dialogRef={menu} activeId={activeRouteId} onSelect={visitRoute}
-      onLeave={leaveLesson} onResume={preview ? resumeReading : undefined}/>
+      onLeave={leaveLesson} onResume={preview ? resumeReading : undefined}
+      devMode={canUseDevMode ? { enabled: devMode, toggle: () => setDevMode(enabled => !enabled) } : undefined}/>
     {changingAudio && <FirstDayAudioChoice
       required={false} shouldOpen={() => changingAudio}
       onChoose={chooseAudio} onDismiss={() => { setChangingAudio(false); audioMode.current?.focus({ preventScroll: true }); }}

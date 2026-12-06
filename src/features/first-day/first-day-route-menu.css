@@ -58,6 +58,26 @@ html body .lo-app.fd[data-first-day-page] dialog.fd-menu.fd-route-menu .fd-route
   color: var(--fd-secondary-text);
   background: var(--fd-bubble);
 }
+.fd-route-menu .fd-route-dev {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  flex: none;
+  gap: 9px;
+  min-height: 48px;
+  margin: 10px var(--route-gutter) 0;
+  padding: 6px 10px;
+  border: 1px solid var(--fd-back-line);
+  border-radius: 6px;
+  background: var(--fd-bubble);
+  color: var(--fd-text);
+  font: 500 15px/1.2 var(--comic-body);
+  text-align: start;
+}
+.fd-route-dev :is(strong, small) { display: block; }
+.fd-route-dev small { color: var(--fd-secondary-text); font-size: 13px; }
+.fd-route-dev-state { padding: 4px 7px; border-radius: 4px; background: var(--fd-note); font-size: 13px; font-weight: 600; }
+.fd-route-dev[aria-pressed="true"] .fd-route-dev-state { background: var(--fd-action); }
 .fd-route-search svg { flex: none; }
 .fd-route-menu .fd-route-search input {
   width: 100%;

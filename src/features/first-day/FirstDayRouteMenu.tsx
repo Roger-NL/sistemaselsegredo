@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, BookOpen, ChevronDown, Search, X } from "lucide-react";
+import { ArrowLeft, BookOpen, ChevronDown, CodeXml, Search, X } from "lucide-react";
 import { useCallback, useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { firstDayRouteGroups, firstDayTotalFolios, type FirstDayRouteEntry, type FirstDayRouteState } from "./first-day-route";
 import "./first-day-route-menu.css";
@@ -11,6 +11,7 @@ type RouteMenuProps = {
   onSelect: (state: FirstDayRouteState) => void;
   onLeave: () => void;
   onResume?: () => void;
+  devMode?: { enabled: boolean; toggle: () => void };
 };
 
 function normalize(text: string) {
@@ -89,7 +90,7 @@ function RouteEntries({ activeId, onSelect }: Pick<RouteMenuProps, "activeId" | 
   </>;
 }
 
-export function FirstDayRouteMenu({ dialogRef, activeId, onSelect, onLeave, onResume }: RouteMenuProps) {
+export function FirstDayRouteMenu({ dialogRef, activeId, onSelect, onLeave, onResume, devMode }: RouteMenuProps) {
   // The same native dialog can be opened from either the brand or the header menu.
   const subscribe = useCallback((notify: () => void) => {
     const dialog = dialogRef.current;
@@ -107,6 +108,12 @@ export function FirstDayRouteMenu({ dialogRef, activeId, onSelect, onLeave, onRe
         <X size={21} aria-hidden="true"/>
       </button>
     </header>
+    {open && devMode && <button type="button" className="fd-route-dev" aria-pressed={devMode.enabled}
+      aria-label="Modo dev" aria-describedby="fd-route-dev-description" onClick={devMode.toggle}>
+      <CodeXml size={19} aria-hidden="true"/>
+      <span><strong>Modo dev</strong><small id="fd-route-dev-description">Avançar sem esperar o áudio</small></span>
+      <span aria-hidden="true" className="fd-route-dev-state">{devMode.enabled ? "Ligado" : "Desligado"}</span>
+    </button>}
     {open && <RouteEntries activeId={activeId} onSelect={onSelect}/>}
     <footer className="fd-route-footer">
       <a href="/dashboard" onClick={onLeave}><ArrowLeft size={16} aria-hidden="true"/>Voltar ao painel</a>
